@@ -149,8 +149,13 @@
         <input id="vtitle" data-k="vtitle" type="text" autocomplete="off" maxlength="30" class="fld ans mt-1 text-lg">
       </div>
       <div id="scriptRows" class="space-y-4 mt-5"></div>
+      <div class="flex flex-wrap gap-2 mt-5">
+        <button type="button" data-addseg="q" class="cute bg-rose-100 hover:bg-rose-200 border-2 border-rose-300 text-rose-800 text-lg font-extrabold rounded-2xl px-5 py-2">＋ 新增開頭</button>
+        <button type="button" data-addseg="e" class="cute bg-sky-100 hover:bg-sky-200 border-2 border-sky-300 text-sky-800 text-lg font-extrabold rounded-2xl px-5 py-2">＋ 新增主體</button>
+        <button type="button" data-addseg="c" class="cute bg-emerald-100 hover:bg-emerald-200 border-2 border-emerald-300 text-emerald-800 text-lg font-extrabold rounded-2xl px-5 py-2">＋ 新增行動呼籲（CTA）</button>
+      </div>
       <p id="scriptCount" class="text-lg font-bold text-slate-700 mt-4"></p>
-      <p class="text-base text-slate-500 mt-1">拿回來的內容都可以直接改字。沒拿到就是空白表格，自己打上去也可以。</p>
+      <p class="text-base text-slate-500 mt-1">拿回來的內容都可以直接改字，也能新增或刪掉一句。沒拿到就是空白表格，自己打上去也可以。</p>
     </div>
     <div class="bg-white border-4 border-emerald-300 rounded-3xl p-5 mb-5 shadow-sm">
       <div class="flex items-center gap-2 flex-wrap"><p class="cute text-xl font-extrabold text-emerald-700 m-0">我確認了</p><span class="qtypeSlot" data-qid="back"></span></div>
@@ -170,6 +175,11 @@
       <pre id="tplText" class="bg-slate-50 border-2 border-slate-200 rounded-2xl p-4 mt-3 text-base whitespace-pre-wrap max-h-96 overflow-y-auto"></pre>
       <button type="button" id="tplCopy" class="mt-3 w-full bg-sky-600 hover:bg-sky-700 text-white text-2xl font-extrabold rounded-2xl px-4 py-4">複製完整台詞表</button>
       <p class="text-base text-slate-500 mt-2">看到有錯，回上一步改，這裡就會跟著變。</p>
+    </div>
+    <div class="bg-rose-50 border-4 border-rose-400 rounded-3xl p-6 mb-5 shadow-sm">
+      <p class="cute text-3xl font-extrabold text-rose-700 m-0 leading-snug">還沒完成台詞的同學：請把上面的台詞表複製給 Gemini，照著它的步驟把台詞完成，再寫回學習單。</p>
+      <a href="https://gemini.google.com/gem/12cBGlj2sHhJqrxkA1daqemMUBT6mYEvv?usp=sharing" target="_blank" rel="noopener" class="cute mt-4 inline-block bg-rose-600 hover:bg-rose-700 text-white text-2xl font-extrabold rounded-2xl px-8 py-4">打開 Gemini 台詞小幫手 ↗</a>
+      <p class="text-lg text-slate-700 mt-3">做法：<b>複製完整台詞表</b> → 貼給 Gemini → 照它問的一步一步做 → 做好以後，<b>回到上一步「拿回台詞表」</b>，把台詞<b>自己打進欄位</b>。</p>
     </div>
     <div class="stepnav"></div>
   </section>
@@ -222,6 +232,11 @@
         <div class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-3"><b class="text-emerald-700">好找的</b><br>閃電、慢跑、草原、汽車、科學家</div>
         <div class="bg-rose-50 border-2 border-rose-200 rounded-2xl p-3"><b class="text-rose-700">不好找的</b><br>意見不一樣、真正、關鍵（看不到畫面，換成能看到的東西）</div>
       </div>
+      <div class="mt-4 bg-sky-50 border-2 border-sky-200 rounded-2xl p-4">
+        <p class="text-lg font-bold text-slate-800 m-0">舉例：「你知道嗎？」這句看不到畫面，下面用「燈泡」「問號」的圖像</p>
+        <div class="mt-3 max-w-[420px]"><svg viewBox="0 0 400 250" role="img" aria-label="畫面上方是一個發亮的燈泡和一個大問號，下面是字幕「你知道嗎？」" class="w-full rounded-2xl border-2 border-slate-300"><rect width="400" height="250" rx="16" fill="#1e293b"/><g stroke="#FDE68A" stroke-width="5" stroke-linecap="round"><line x1="110" y1="14" x2="110" y2="30"/><line x1="52" y1="38" x2="64" y2="50"/><line x1="168" y1="38" x2="156" y2="50"/><line x1="30" y1="96" x2="46" y2="96"/><line x1="190" y1="96" x2="174" y2="96"/></g><path d="M110 52 C72 52 56 82 56 104 C56 126 72 134 80 152 L140 152 C148 134 164 126 164 104 C164 82 148 52 110 52 Z" fill="#FACC15" stroke="#EAB308" stroke-width="4"/><path d="M92 104 L100 124 L110 104 L120 124 L128 104" fill="none" stroke="#B45309" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="82" y="156" width="56" height="12" rx="5" fill="#94A3B8"/><rect x="88" y="172" width="44" height="12" rx="5" fill="#94A3B8"/><rect x="98" y="188" width="24" height="9" rx="4" fill="#64748B"/><path d="M262 74 C262 44 330 40 332 78 C334 104 298 108 298 134" fill="none" stroke="#38BDF8" stroke-width="22" stroke-linecap="round"/><circle cx="298" cy="170" r="13" fill="#38BDF8"/><rect x="70" y="208" width="260" height="30" rx="8" fill="#0f172a"/><text x="200" y="230" text-anchor="middle" font-size="22" font-weight="700" fill="#FDE047" font-family="Noto Sans TC, Microsoft JhengHei, sans-serif">你知道嗎？</text></svg></div>
+        <p class="text-lg text-slate-700 mt-2"><b>關鍵字：</b>燈泡　問號。想不到能看見的東西，就找大家都懂的<b>小圖像</b>。</p>
+      </div>
     </div>
     <div class="bg-white border-4 border-rose-300 rounded-3xl p-6 mb-5 shadow-sm">
       <p class="cute text-xl font-extrabold text-rose-700 m-0">錯誤示範（以章魚為例）</p>
@@ -233,13 +248,13 @@
     </div>
     <div class="bg-white border-4 border-teal-300 rounded-3xl p-6 mb-5 shadow-sm">
       <p class="cute text-xl font-extrabold text-teal-700 m-0">練習：這一句，你會打什麼關鍵字？</p>
-      <p class="text-lg text-slate-700 mt-2">先自己想，想好再按「看老師的想法」。想三件事：<b>畫面裡有什麼？指定的動物、東西要不要加上去？這句看不看得到畫面？</b></p>
+      <p class="text-lg text-slate-700 mt-2">老師會一句一句問你。想三件事：<b>畫面裡有什麼？指定的動物、東西要不要加上去？這句看不看得到畫面？</b></p>
       <div class="space-y-4 mt-4">
-        <div class="bg-teal-50 border-2 border-teal-200 rounded-2xl p-4"><p class="text-lg font-bold text-slate-800 m-0">1．卡皮巴拉是一種喜歡泡溫泉的動物</p><input type="text" autocomplete="off" aria-label="第 1 句的關鍵字（練習）" class="fld mt-2 text-lg w-full"><button type="button" class="cute mt-2 bg-teal-600 hover:bg-teal-700 text-white text-base font-extrabold rounded-xl px-4 py-1.5" onclick="this.nextElementSibling.classList.toggle('hidden')">看老師的想法</button><div class="hidden mt-2 text-lg text-slate-700"><b class="text-emerald-700">關鍵字：</b><b>卡皮巴拉　泡溫泉</b><br>畫面是「卡皮巴拉在溫泉裡」。<b>指定的動物一定要加上去</b>，只打「泡溫泉」會找到泡湯的人。</div></div>
-        <div class="bg-teal-50 border-2 border-teal-200 rounded-2xl p-4"><p class="text-lg font-bold text-slate-800 m-0">2．你知道嗎</p><input type="text" autocomplete="off" aria-label="第 2 句的關鍵字（練習）" class="fld mt-2 text-lg w-full"><button type="button" class="cute mt-2 bg-teal-600 hover:bg-teal-700 text-white text-base font-extrabold rounded-xl px-4 py-1.5" onclick="this.nextElementSibling.classList.toggle('hidden')">看老師的想法</button><div class="hidden mt-2 text-lg text-slate-700"><b class="text-emerald-700">關鍵字：</b><b>你的主題</b>，例如「卡皮巴拉」<br>這句<b>看不到畫面</b>，打「你知道嗎」只會找到文字圖。真的想不到，就選一張<b>和主題相關</b>的照片，開頭先讓大家看到主角。</div></div>
-        <div class="bg-teal-50 border-2 border-teal-200 rounded-2xl p-4"><p class="text-lg font-bold text-slate-800 m-0">3．讓我們來破解這個謠言</p><input type="text" autocomplete="off" aria-label="第 3 句的關鍵字（練習）" class="fld mt-2 text-lg w-full"><button type="button" class="cute mt-2 bg-teal-600 hover:bg-teal-700 text-white text-base font-extrabold rounded-xl px-4 py-1.5" onclick="this.nextElementSibling.classList.toggle('hidden')">看老師的想法</button><div class="hidden mt-2 text-lg text-slate-700"><b class="text-emerald-700">關鍵字：</b><b>放大鏡</b>，或<b>你的主題</b><br>「破解」「謠言」看不到畫面。換成<b>看得到的東西</b>：放大鏡有「調查」的感覺；或是用跟主題相關的照片，例如「仙人掌」。</div></div>
-        <div class="bg-teal-50 border-2 border-teal-200 rounded-2xl p-4"><p class="text-lg font-bold text-slate-800 m-0">4．雖然仙人掌不能吸收輻射，但放在桌上綠綠的很可愛</p><input type="text" autocomplete="off" aria-label="第 4 句的關鍵字（練習）" class="fld mt-2 text-lg w-full"><button type="button" class="cute mt-2 bg-teal-600 hover:bg-teal-700 text-white text-base font-extrabold rounded-xl px-4 py-1.5" onclick="this.nextElementSibling.classList.toggle('hidden')">看老師的想法</button><div class="hidden mt-2 text-lg text-slate-700"><b class="text-emerald-700">關鍵字：</b><b>仙人掌　盆栽　桌上</b><br>這句有兩件事：「不能吸收輻射」和「桌上很可愛」。「輻射」看不到，選<b>畫面最清楚的那一件</b>：桌上的小盆栽仙人掌。</div></div>
-        <div class="bg-teal-50 border-2 border-teal-200 rounded-2xl p-4"><p class="text-lg font-bold text-slate-800 m-0">5．按讚訂閱，了解更多關於有趣的冷知識</p><input type="text" autocomplete="off" aria-label="第 5 句的關鍵字（練習）" class="fld mt-2 text-lg w-full"><button type="button" class="cute mt-2 bg-teal-600 hover:bg-teal-700 text-white text-base font-extrabold rounded-xl px-4 py-1.5" onclick="this.nextElementSibling.classList.toggle('hidden')">看老師的想法</button><div class="hidden mt-2 text-lg text-slate-700"><b class="text-emerald-700">關鍵字：</b><b>按讚　訂閱</b>，或<b>燈泡</b><br>結尾的「按讚訂閱」，可以直接搜尋「按讚 訂閱」找到按鈕圖案；「冷知識」看不到，可以用燈泡這種大家都懂的圖。</div></div>
+        <div class="bg-teal-50 border-2 border-teal-200 rounded-2xl p-4"><p class="text-xl font-bold text-slate-800 m-0">1．卡皮巴拉是一種喜歡泡溫泉的動物</p></div>
+        <div class="bg-teal-50 border-2 border-teal-200 rounded-2xl p-4"><p class="text-xl font-bold text-slate-800 m-0">2．你知道嗎</p></div>
+        <div class="bg-teal-50 border-2 border-teal-200 rounded-2xl p-4"><p class="text-xl font-bold text-slate-800 m-0">3．讓我們來破解這個謠言</p></div>
+        <div class="bg-teal-50 border-2 border-teal-200 rounded-2xl p-4"><p class="text-xl font-bold text-slate-800 m-0">4．雖然仙人掌不能吸收輻射，但放在桌上綠綠的很可愛</p></div>
+        <div class="bg-teal-50 border-2 border-teal-200 rounded-2xl p-4"><p class="text-xl font-bold text-slate-800 m-0">5．按讚訂閱，了解更多關於有趣的冷知識</p></div>
       </div>
     </div>
     <div class="bg-white border-4 border-indigo-300 rounded-3xl p-6 mb-5 shadow-sm">
@@ -572,19 +587,39 @@ var firebaseConfig = {
       var g=SEGI[state['g'+i]],row=document.createElement('div');
       row.className='flex items-start gap-2 flex-wrap';
       row.innerHTML='<span class="shrink-0 inline-block bg-'+g[2]+'-100 border-2 border-'+g[2]+'-300 text-'+g[2]+'-800 rounded-full px-2.5 py-0.5 text-sm font-bold">'+g[0]+g[1]+'　第 '+(n+1)+' 句</span>'
-        +'<div class="flex-1 min-w-[14rem]"><input id="s'+i+'" data-k="s'+i+'" type="text" autocomplete="off" maxlength="40" class="fld ans text-lg"></div>';
+        +'<div class="flex-1 min-w-[14rem]"><input id="s'+i+'" data-k="s'+i+'" type="text" autocomplete="off" maxlength="40" class="fld ans text-lg"></div>'
+        +'<button type="button" data-delrow="'+i+'" class="ans shrink-0 text-slate-500 hover:text-rose-600 font-bold px-2 py-1" title="刪掉這一句">刪除</button>';
       var inp=row.querySelector('input');inp.value=state['s'+i]||'';
       inp.addEventListener('input',function(){state['s'+i]=inp.value;save();renderFeedback();if(H.changed)H.changed('s'+i);});
       host.appendChild(row);
     });
   }
+  var fullMsg=false;
+  function addRow(sg){
+    var free=0,i,m=MAXR;
+    for(i=1;i<=MAXR;i++){if(state['g'+i])m=Math.max(m,+state['o'+i]||i);else if(!free)free=i;}
+    if(!free){fullMsg=true;H.render();return;}
+    fullMsg=false;state['g'+free]=sg;state['s'+free]='';state['o'+free]=m+1;
+    save();buildRows();H.render();
+    var inp=$('s'+free);if(inp)inp.focus();
+  }
+  function delRow(i){
+    if(textOf(i)&&!confirm('這一句已經寫了字，確定要刪掉嗎？'))return;
+    fullMsg=false;state['g'+i]='';state['s'+i]='';delete state['o'+i];
+    save();buildRows();H.render();
+  }
+  document.addEventListener('click',function(e){
+    var a=e.target.closest&&e.target.closest('[data-addseg]');if(a){addRow(a.dataset.addseg);return;}
+    var d=e.target.closest&&e.target.closest('[data-delrow]');if(d)delRow(+d.dataset.delrow);
+  });
+  document.querySelectorAll('[data-addseg]').forEach(function(b){b.classList.add('ans');});
   H.hasContent=function(){return workHas()||filled(state.hook)||filled(state.core);};
   H.render=function(){
     ensureSegs();agg();buildRows();kwPromptRender();
     var t=$('tplText');if(t)t.textContent=tplText();
     var pn=$('projName');if(pn)pn.textContent=projName()||'先在最上面填好年級、班級、座號';
     var sc=$('scriptCount');
-    if(sc){var n=nS();sc.textContent=n?('目前有 '+n+' 句（開頭 '+segCount('q')+'、主體 '+segCount('e')+'、行動呼籲 '+segCount('c')+'）'+(filled(state.vtitle)?'。':'，影片標題還沒寫。')):'';}
+    if(sc){var n=nS();sc.textContent=n?('目前有 '+n+' 句（開頭 '+segCount('q')+'、主體 '+segCount('e')+'、行動呼籲 '+segCount('c')+'）'+(filled(state.vtitle)?'。':'，影片標題還沒寫。')+(fullMsg?'　最多 '+MAXR+' 句，不能再新增了。':'')):'';}
   };
   // 步驟 4：選一句台詞，組出「找畫面的關鍵字」提示詞，可複製
   var kwSig=null;
