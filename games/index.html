@@ -194,7 +194,7 @@
                     <i class="fas fa-gamepad mr-2"></i> 遊戲專區
                 </h3>
             </div>
-            <a class="th-card" href="https://boyinslps.github.io/typehero/index.html" target="_blank" rel="noopener noreferrer" aria-label="打字勇者：打字就是出招的冒險遊戲">
+            <a class="th-card" href="https://maxx0304.github.io/typehero/index.html" target="_blank" rel="noopener noreferrer" aria-label="打字勇者：打字就是出招的冒險遊戲">
                 <span class="th-stars" aria-hidden="true"><i class="th-s1"></i><i class="th-s2"></i></span>
                 <div class="th-ticker" aria-live="polite">
                     <span class="th-pill"><span class="ic">🔔</span><span class="th-msg" id="th-msg"></span><span class="th-dots" id="th-dots"></span></span>
@@ -493,13 +493,13 @@
         // ===== 打字勇者：右上角循環的小小更新訊息 =====
         // 每次更新「打字勇者」，請順便在這裡加一則新訊息（放最前面），並刪掉太舊的，保持 3～5 則。
         // 規則：只寫「已經上線、同學現在就玩得到」的功能；每則 20 字以內，用國小同學看得懂的話。
-        // 完整規範見 boyinslps/typehero 的 CLAUDE.md。
+        // 完整規範見 maxx0304/typehero 的 CLAUDE.md。
         const TYPEHERO_UPDATES = [
+            { icon: '📢', text: '世界頻道可以徵召隊友了！' },
             { icon: '🎒', text: '背包和鐵匠鋪的材料有圖案了！' },
             { icon: '🪶', text: '魔物掉的材料有圖案了！' },
             { icon: '🗺', text: '委託板可以點地圖選地方！' },
-            { icon: '🛡', text: '裝備標出 Lv，跟魔物等級對得上' },
-            { icon: '🎨', text: '魔物掉的東西有圖案了！' }
+            { icon: '🛡', text: '裝備標出 Lv，跟魔物等級對得上' }
         ];
         (function () {
             const msg = document.getElementById('th-msg'), dots = document.getElementById('th-dots');
