@@ -471,6 +471,13 @@
     });
   };
 
+  /* 按住 Shift 再點 */
+  P.shiftClick = function (target, opt) {
+    var self = this;
+    return this.keys(['Shift'], { hold: true, near: target }).then(function () { return self.move(target, opt); })
+      .then(function () { self.note('按住 Shift 再點'); return self.click(); }).then(function () { return self.wait(400); });
+  };
+
   /* 打字：打字是基本技能，不逐字示範，只停一下 */
   P.type = function () { return this.wait(1100); };
 
@@ -478,7 +485,7 @@
   P.wheel = function (opt) {
     var self = this;
     var node = this.make('span', 'ghost-wheel', '<i></i>');
-    var lab = this.make('span', 'gh-label'); lab.textContent = '滾輪往上轉'; lab.hidden = !!this.plain;
+    var lab = this.make('span', 'gh-label'); lab.textContent = (opt && opt.label) || '滾輪往上轉'; lab.hidden = !!this.plain;
     this.add(node, function () {
       var s = self.stage.getBoundingClientRect();
       var x = s.left + s.width / 2 + 90, y = Math.min(innerHeight, s.bottom) - 130;

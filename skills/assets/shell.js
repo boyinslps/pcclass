@@ -35,23 +35,29 @@
     old.animate([{opacity:1}, {opacity:1, offset:.44}, {opacity:0, offset:.45}, {opacity:0}], {duration:460, fill:'forwards'});
   };
 
+  S.stars = function(n){
+    n = Math.max(0, Math.min(3, n | 0));
+    var h = '';
+    for(var i = 0; i < 3; i++) h += '<svg class="ico star' + (i < n ? ' is-on' : '') + '" aria-hidden="true"><use href="#i-star"/></svg>';
+    return '<span class="stars" role="img" aria-label="得到 ' + n + ' 顆星，最多 3 顆">' + h + '</span>';
+  };
+
   S.statusHTML = function(cat, extra){
     var s = KQ.session();
     if(!s) return '';
-    var done = KQ.levels.filter(function(l){ return KQ.passed(l.code); }).length, c = cat && KQ.category(cat);
+    var all = KQ.counted(), done = all.filter(function(l){ return KQ.passed(l.code); }).length;
     var save = s.guest ? '訪客不保存'
       : KQ.isLocal() ? '只存在這台電腦'
       : KQ.cloud.state === 'ok' ? '已存到雲端'
       : KQ.cloud.state === 'offline' ? '連不上雲端，先存在這台電腦' : '正在連雲端';
-    var cells = KQ.levels.map(function(l, k){
-      var gap = k && KQ.levels[k - 1].category !== l.category;
+    var cells = all.map(function(l, k){
+      var gap = k && all[k - 1].category !== l.category;
       return '<i data-cat="' + l.category + '" class="' + (KQ.passed(l.code) ? 'is-on' : '') + (gap ? ' is-gap' : '') + '"></i>';
     }).join('');
-    // 沒有分類時也留同樣的位置，換頁時進度格不會左右移
-    return (c ? '<span class="sb-cat">' + KQ.esc(S.short(c)) + '</span>' : '<span class="sb-cat is-empty" aria-hidden="true"></span>') +
-      '<span class="cells" role="img" aria-label="完成 ' + done + ' 關，共 ' + KQ.levels.length + ' 關">' + cells + '</span>' +
-      '<b>' + done + ' / ' + KQ.levels.length + '</b>' + (extra || '') +
+    return '<span class="cells" style="--n:' + all.length + '" role="img" aria-label="完成 ' + done + ' 關，共 ' + all.length + ' 關">' + cells + '</span>' +
+      '<b class="num">' + done + ' / ' + all.length + '</b>' + (extra || '') +
       '<span class="sb-save">' + save + '</span>' +
+      (window.Feel ? window.Feel.soundHTML() : '') +
       (s.guest ? '' : '<span class="sb-who">' + s.g + ' 年 ' + s.c + ' 班 ' + s.s + ' 號</span>');
   };
 

@@ -8,8 +8,12 @@
 (function(){
   'use strict';
   var SITE = window.SITE || {config:{categories:[]}, levels:[]};
-  var CFG = SITE.config, LEVELS = SITE.levels || [];
-  var KQ = window.KQ = {config:CFG, levels:LEVELS, byCode:{}};
+  var CFG = SITE.config, LEVELS = SITE.levels || [], RUNS = SITE.runs || [];
+  var KQ = window.KQ = {config:CFG, levels:LEVELS, runs:RUNS, byCode:{}};
+  // speed run 不是關卡：另外放，不算進任何「過了幾關」
+  var RUN = {};
+  RUNS.forEach(function(r){ RUN[r.code] = r; });
+  KQ.run = function(key){ return RUN.hasOwnProperty(key) && mine(RUN[key]) ? RUN[key] : null; };
   LEVELS.forEach(function(l){ KQ.byCode[l.code] = l; });
   KQ.root = (document.body && document.body.getAttribute('data-root')) || './';
 
@@ -145,7 +149,17 @@
     }catch(e){}
     return out;
   };
-  function loadLocal(){ PROG = KQ.sid() ? KQ._readProg(KQ.sid()) : blank(); }
+  // 年級限定：清單原地增減（別的檔案握著同一個陣列）。訪客和沒登入看不到限定內容
+  var ALL = LEVELS.slice(), ALL_RUNS = RUNS.slice();
+  function mine(x){ return !x.grades || !!(sess && !sess.guest && x.grades.indexOf(sess.g) >= 0); }
+  function byGrade(){
+    LEVELS.length = 0; RUNS.length = 0;
+    ALL.forEach(function(l){ if(mine(l)){ LEVELS.push(l); KQ.byCode[l.code] = l; }else delete KQ.byCode[l.code]; });
+    ALL_RUNS.forEach(function(r){ if(mine(r)) RUNS.push(r); });
+  }
+  // 計入 n／N、徽章、證書的關
+  KQ.counted = function(cat){ return LEVELS.filter(function(l){ return !l.extra && (!cat || l.category === cat); }); };
+  function loadLocal(){ byGrade(); PROG = KQ.sid() ? KQ._readProg(KQ.sid()) : blank(); }
   function save(){ if(KQ.sid()) write(localStorage, 'kq_prog_' + KQ.sid(), PROG); }
   loadLocal();
   KQ._prog = function(){ return PROG; };
@@ -160,10 +174,10 @@
   function award(){
     var out = {badge:null, cert:false}, now = Date.now();
     CFG.categories.forEach(function(c){
-      var ls = KQ.inCat(c.id);
+      var ls = KQ.counted(c.id);
       if(!PROG.badges[c.id] && ls.length && ls.every(function(l){ return PROG.levels[l.code]; })){ PROG.badges[c.id] = now; out.badge = c.id; }
     });
-    if(!PROG.cert && LEVELS.length && LEVELS.every(function(l){ return PROG.levels[l.code]; })){
+    if(!PROG.cert && KQ.counted().length && KQ.counted().every(function(l){ return PROG.levels[l.code]; })){
       var h = 0, s = (KQ.sid() || '') + '|' + now;
       for(var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
       PROG.cert = {at:now, id:'KQ-' + ('000000' + h.toString(36).toUpperCase()).slice(-6)};
@@ -244,25 +258,46 @@
   };
 
   /* ---------- 競速 ---------- */
-  KQ.raceable = function(code){ var l = KQ.byCode[code]; return !!l && l.race !== false; };
+  KQ.raceable = function(code){ var l = KQ.byCode[code]; return KQ.run(code) ? true : !!l && l.race !== false; };
   // 競速項目：關卡代碼或 "cat-B"
   KQ.raceCodes = function(key){
-    if(String(key).indexOf('cat-') === 0) return KQ.inCat(String(key).slice(4)).filter(function(l){ return l.race !== false; }).map(function(l){ return l.code; });
+    // 整類連跑的關卡固定寫在 設定.json 的 chain：之後新增的關不加進去，舊紀錄才能比（雲端只收比原本快的成績）
+    if(String(key).indexOf('cat-') === 0) return ((CFG.chain || {})[String(key).slice(4)] || []).filter(KQ.raceable);
     return KQ.raceable(key) ? [key] : [];
   };
   KQ.raceTitle = function(key){
     if(String(key).indexOf('cat-') === 0){ var c = KQ.category(String(key).slice(4)); return c ? c.name.replace(/技能$/, '') + '　整類連跑' : key; }
+    if(KQ.run(key)) return KQ.run(key).title;
     var l = KQ.byCode[key]; return l ? l.code + ' ' + l.title : key;
   };
   KQ.canRace = function(key){
     if(!sess || sess.guest) return false;
     var codes = KQ.raceCodes(key);
-    if(String(key).indexOf('cat-') === 0){
-      var all = KQ.inCat(String(key).slice(4));
-      return codes.length >= 2 && all.every(function(l){ return PROG.levels[l.code]; });
-    }
+    if(KQ.run(key)) return !KQ.need(key).length;
+    // 整類連跑：雲端規則要求有該類徽章；清單裡的關也要都過了
+    if(String(key).indexOf('cat-') === 0)
+      return codes.length >= 2 && !!PROG.badges[String(key).slice(4)] && codes.every(function(c){ return PROG.levels[c]; });
     return codes.length === 1 && !!PROG.levels[key];
   };
+  // speed run 還沒過的先修關
+  KQ.need = function(key){
+    var r = KQ.run(key);
+    return r ? (r.prereq || []).filter(function(c){ return !PROG.levels[c]; }) : [];
+  };
+  // 星星：[三星 ms, 二星 ms]；整類連跑用各關相加。跑完至少 1 顆，沒跑過 0
+  KQ.starTimes = function(key){
+    var r = KQ.run(key) || KQ.byCode[key];
+    if(r) return r.stars || null;
+    var list = KQ.raceCodes(key).map(function(c){ return (KQ.byCode[c] || {}).stars; });
+    if(!list.length || !list.every(Boolean)) return null;
+    return list.reduce(function(a, s){ return [a[0] + s[0], a[1] + s[1]]; }, [0, 0]);
+  };
+  KQ.starsFor = function(key, ms){
+    var t = KQ.starTimes(key);
+    if(!ms || !t) return 0;
+    return ms <= t[0] ? 3 : ms <= t[1] ? 2 : 1;
+  };
+  KQ.stars = function(key){ var b = KQ.best(key); return b ? KQ.starsFor(key, b.ms) : 0; };
   KQ.best = function(key){
     var b = PROG.best[key];
     return b && b.ms ? {ms:b.ms, splits:(b.splits || []).slice()} : null;
@@ -274,6 +309,11 @@
     if(!KQ.canRace(key)) return Promise.resolve({best:false, prev:prevMs, rank:null});
     if(ms < MIN_MS || ms > MAX_MS) return Promise.resolve({best:false, prev:prevMs, rank:null, rejected:true});
     var isBest = !prev || ms < prev.ms;
+    // speed run 不是關卡，但線上規則要求代碼在 levels 裡才收成績：第一次跑完記一筆（不改 last、不給徽章）
+    if(KQ.run(key)){
+      PROG = KQ._readProg(KQ.sid());
+      if(!PROG.levels[key]){ PROG.levels[key] = Date.now(); save(); }
+    }
     if(isBest){
       PROG.best[key] = {ms:ms, splits:(splits || []).slice(0, 30).map(function(x){ return Math.round(x || 0); }), at:Date.now(), pending:true};
       save(); KQ._emit();

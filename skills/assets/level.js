@@ -116,6 +116,27 @@
       feedback(s && s.why ? 'info' : '', (s && s.why) || '');
     }
 
+    /* ---------- 手感（feel.js）：「學」不觸發 ---------- */
+    var score = { misses: 0, missAt: 0, t0: 0, ms: null, cur: 0 };
+    function oops() {
+      // 同一下做錯，判定器可能回報好幾次：0.4 秒內算一次
+      if (Date.now() - score.missAt > 400) score.misses++;
+      score.missAt = Date.now();
+      if (window.Feel) window.Feel.miss($('.work'));
+    }
+    function yay() { if (window.Feel) window.Feel.step(null); }
+    // 剛打勾的那一步彈一下
+    function popStep() {
+      var done = $('#kqSteps').querySelectorAll('.step.is-done .step-no');
+      if (done.length) done[done.length - 1].classList.add('feel-pop');
+    }
+    function starsHTML(n) {
+      if (Sh.stars) return Sh.stars(n);
+      var h = '';
+      for (var i = 0; i < 3; i++) h += '<svg class="ico star' + (i < n ? ' is-on' : '') + '" aria-hidden="true"><use href="#i-star"/></svg>';
+      return '<span class="stars" role="img" aria-label="得到 ' + n + ' 顆星，最多 3 顆">' + h + '</span>';
+    }
+
     /* ---------- 掛載 ---------- */
     // 「學」可以換一套詞（learn.swap），示範和練習才不是同一題
     function params(mode) {
@@ -141,12 +162,14 @@
 
     function mount(mode) {
       teardown();
+      if (window.Feel) window.Feel.reset();
+      score = { misses: 0, missAt: 0, t0: 0, ms: null, cur: 0 };
       var gen = S.gen, name = checkerName(mode), p = params(mode);
       var api = { mode: mode, el: stageIn, mouse: mouse, handle: null, ghost: ghost, state: function () { return S.handle ? S.handle.state() : { cur: 0, total: 0, tasks: [] }; } };
       var ctx = {
         mode: mode,
         hint: function (t) { if (gen !== S.gen || mode === 'learn') return; if (t) feedback('info', t); else showWhy(); },
-        miss: function (t) { if (gen !== S.gen || mode === 'learn') return; lastMiss = Date.now(); feedback('bad', t); },
+        miss: function (t) { if (gen !== S.gen || mode === 'learn') return; lastMiss = Date.now(); feedback('bad', t); oops(); },
         pass: function () { if (gen !== S.gen || mode === 'learn') return; finish(mode); },
         split: function () { if (gen !== S.gen) return; if (mode === 'pass') feedback('ok', '這一項做對了！'); }
       };
@@ -268,15 +291,17 @@
     }
     function setStep(i) {
       var prev = S.idx; S.idx = i;
+      var up = S.mode === 'practice' && prev >= 0 && i > prev;
       var s = S.steps[i];
       if (s && s.enter) s.enter();
       renderSide(S.steps, i, false);
+      if (up) { yay(); popStep(); }
       aids(s);
       if (!s) { S.run++; ghost.stop(); if (!S.finished) setCmd('', '快好了……'); return; }
       setCmd(noOf(S.steps, i), s.say);
       if (prev >= 0 && i < prev) {
         var from = S.steps[prev];
-        if (Date.now() - lastMiss > 1500) feedback('bad', (from && from.back) || '退回這一步，照著手再做一次。');
+        if (Date.now() - lastMiss > 1500) { feedback('bad', (from && from.back) || '退回這一步，照著手再做一次。'); if (window.Feel) window.Feel.miss($('.work')); }
       } else if ((fbKind !== 'bad' || Date.now() - lastMiss > 400)) showWhy();
       loopGhost(s);
     }
@@ -301,6 +326,9 @@
     function paintTasks() {
       if (!S.handle) return;
       var st = S.handle.state(), tasks = st.tasks || [];
+      if (!score.t0 && (!S.handle.ready || S.handle.ready())) score.t0 = performance.now();
+      var right = st.cur > score.cur;
+      score.cur = st.cur;
       var sig = st.cur + '/' + tasks.length + (S.finished ? 'f' : '');
       if (sig === taskSig) return;
       taskSig = sig;
@@ -308,6 +336,7 @@
       var list = drag ? [{ say: '把每一個拖到對的框框裡', short: '全部放好' }] : tasks.map(function (t, k) { return { say: t, short: (params('pass').splitNames || [])[k] || '第 ' + (k + 1) + (choice ? ' 題' : ' 項') }; });
       var cur = drag ? (st.done ? 1 : 0) : Math.min(st.cur, list.length);
       renderSide(list, S.finished ? list.length : cur, false);
+      if (right) { yay(); popStep(); }
       if (S.finished || cur >= list.length) setCmd('', esc(LV.learned || '這一關完成了'));
       else setCmd(drag ? '' : cur + 1, list[cur].say);
     }
@@ -321,6 +350,7 @@
         practiced = true;
         S.run++; ghost.stop();
         S.idx = S.steps.length; renderSide(S.steps, S.idx, false);
+        yay(); popStep();
         window.KQKB.hide();
         setCmd('', '做完了！換你過關');
         feedback('', '');
@@ -329,6 +359,7 @@
         $('#kqGo').focus({ preventScroll: true });
         return;
       }
+      score.ms = score.t0 ? Math.round(performance.now() - score.t0) : null;
       taskSig = ''; paintTasks(); feedback('', '');
       var code = LV.code, gen = S.gen;
       KQ.pass(code).then(function (r) { if (gen === S.gen) showDone(r || {}); });
@@ -336,19 +367,26 @@
     // 這一類過了幾關、還差幾關拿徽章
     function progressLine(r, cat) {
       if (r.guest || r.badge || !KQ.inCat) return '';
-      var all = KQ.inCat(LV.category), n = all.filter(function (l) { return KQ.passed(l.code); }).length;
-      if (!all.length || n >= all.length) return '';
-      return '<p class="done-count"><b>' + esc(Sh.short(cat) || LV.category) + ' ' + n + '／' + all.length + '</b>，再過 ' + (all.length - n) + ' 關拿徽章</p>';
+      var all = KQ.counted(LV.category), n = all.filter(function (l) { return KQ.passed(l.code); }).length;
+      if (LV.extra || !all.length || n >= all.length) return '';
+      // 徽章拿到就不收回：新增關卡後的舊生，不可再說「再過幾關拿徽章」
+      var got = !!(KQ.progress().badges || {})[LV.category];
+      return esc(Sh.short(cat) || LV.category) + ' <b class="num">' + n + '／' + all.length + '</b>' + (got ? '，徽章已經拿到了' : '');
+    }
+    function doneLine(r, cat) {
+      var more = progressLine(r, cat);
+      var t = score.ms == null ? '' : '花了 <b class="done-time num">' + (score.ms / 1000).toFixed(2) + '</b> 秒';
+      return t || more ? '<p class="done-count">' + t + (t && more ? '，' : '') + more + '</p>' : '';
     }
     function showDone(r) {
       var cat = KQ.config.categories.filter(function (c) { return c.id === (r.badge || LV.category); })[0] || {};
       var next = KQ.next ? KQ.next() : null;   // 和主畫面建議的同一關
+      var n = score.misses === 0 ? 3 : score.misses <= 2 ? 2 : 1;
       var box = document.createElement('div');
       box.className = 'overlay'; box.id = 'kqDone';
       box.innerHTML = '<div class="done-box done" role="dialog" aria-modal="true" data-cat="' + esc(LV.category) + '">' +
-        '<span class="done-mark">' + icon('check') + '</span><h2>過關了！</h2>' +
-        '<p class="done-learned">你學會了：' + esc(LV.learned || LV.title) + '</p>' +
-        progressLine(r, cat) +
+        '<div class="done-score">' + starsHTML(n) + '</div><h2>過關了！</h2>' +
+        doneLine(r, cat) +
         (r.badge ? '<div class="award"><svg class="badge is-new" viewBox="0 0 96 96"><use href="#b-' + esc(r.badge) + '"/></svg><div><b>得到徽章：' + esc(Sh.short(cat) || r.badge) + '</b><p>這一類全部過關了。</p></div></div>' : '') +
         (r.cert ? '<div class="award"><svg class="ico award-ico"><use href="#i-award"/></svg><div><b>得到證書</b></div></div>' : '') +
         (r.guest ? '<p class="msg is-info">你現在是訪客，紀錄沒有保存。</p>' : '') +
@@ -360,6 +398,9 @@
       document.body.appendChild(box);
       box.addEventListener('click', function (e) { if (e.target.closest('[data-close]')) box.remove(); });
       var a = box.querySelector('.btn-primary'); if (a) a.focus({ preventScroll: true });
+      // 自動給的焦點不畫外框，按了 Tab 才畫
+      box.addEventListener('keydown', function (e) { if (e.key === 'Tab') box.classList.add('is-keys'); });
+      if (window.Feel) window.Feel.result({ frame: box.querySelector('.done-box'), timeEl: box.querySelector('.done-time'), ms: score.ms, fmt: function (v) { return (v / 1000).toFixed(2); }, starsEl: box.querySelector('.done-score'), stars: n, record: false });
       // 剛跳出來的 0.8 秒不收 Enter 和空白鍵，打字打順了才不會直接跳走
       var shown = Date.now();
       var hold = function (e) { if ((e.key === 'Enter' || e.key === ' ') && Date.now() - shown < 800) { e.preventDefault(); e.stopPropagation(); } };
@@ -479,15 +520,27 @@
       ghost.setHidden(hideGhost); paintHide();
       var s = S.steps[S.idx]; if (s) loopGhost(s);
     });
-    window.addEventListener('hashchange', function () { var h = hashMode(); if (h && h !== S.mode) setMode(h); });
+    window.addEventListener('hashchange', function () { var h = hashMode(); if (h && h !== S.mode && !host.classList.contains('is-closed')) setMode(h); });
     function hashMode() { var h = (location.hash || '').slice(1); if (h === 'challenge') h = 'pass'; return /^(learn|practice|pass)$/.test(h) ? h : ''; }
 
-    KQ.onChange(function () { $('[data-mode=pass]').classList.toggle('is-done', !!KQ.passed(LV.code)); });
+    KQ.onChange(function () {
+      // 別的年級的限定關：整頁換成一句話和回去的路（沒登入就先請登入）
+      if (LV.grades && !KQ.byCode[LV.code]) return locked();
+      $('[data-mode=pass]').classList.toggle('is-done', !!KQ.passed(LV.code));
+    });
     if (window.matchMedia && matchMedia('(pointer: coarse)').matches && innerWidth < 700) KQ.toast('請用電腦操作這一關。');
     setInterval(tick, 120);
     // 給測試腳本看的狀態
     window.KQLevel = { get mode() { return S.mode; }, get idx() { return S.idx; }, get total() { return S.steps.length; }, get pos() { return P.pos; }, get finished() { return S.finished; }, steps: function () { return S.steps.map(function (s) { return s.say; }); }, handle: function () { return S.handle; }, setMode: setMode };
-    setMode(hashMode() || 'learn');
+    if (!LV.grades || KQ.byCode[LV.code]) setMode(hashMode() || 'learn');
+    function locked() {
+      if (host.classList.contains('is-closed')) return;
+      S.run++; ghost.stop();
+      var me = KQ.session(), login = !me || me.guest;
+      host.classList.add('is-closed');
+      host.innerHTML = '<div class="closed"><h1>' + (login ? '請先登入' : '這一關是 ' + LV.grades.join('、') + ' 年級的內容') + '</h1>' +
+        '<a class="btn btn-primary btn-lg" href="' + KQ.root + (login ? '?login=1">登入' : '">回到學習') + '</a></div>';
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

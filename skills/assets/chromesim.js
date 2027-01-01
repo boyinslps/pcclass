@@ -378,6 +378,7 @@
     // 可以瀏覽資料夾的版本：o.fs＝{路徑:[{name, folder, size, date}]}（共用同一個物件，新增資料夾會寫進去）。
     // o.dir＝一開始在哪裡；o.onSave(檔名, 路徑)；o.onFs()＝資料夾有變；o.onOpen(api) 給引導查目前在哪。
     function browseDialog(o, box, input) {
+      var opening = o.mode === 'open';
       var fs = o.fs, PC = ['桌面', '下載', '文件', '圖片', '音樂', '影片', '本機磁碟 (C:)'];
       var ICON = { 桌面: 'desktop', 下載: 'down', 文件: 'doc', 圖片: 'pic', 音樂: 'music', 影片: 'video', 本機: 'pc', '本機磁碟 (C:)': 'disk' };
       var collator; try { collator = new Intl.Collator('zh-Hant-TW-u-co-stroke', { numeric: true }); } catch (e) { collator = { compare: function (a, b) { return a < b ? -1 : 1; } }; }
@@ -402,9 +403,10 @@
       function find(n) { var l = n.toLowerCase(); return items(st.path).filter(function (x) { return x.name.toLowerCase() === l; })[0]; }
       function selected() { var x = st.sel && find(st.sel); return x && x.folder ? x : null; }
       function when(d) { d = new Date(d || '2026-10-12T09:30:00'); var h = d.getHours(), p = function (v) { return (v < 10 ? '0' : '') + v; }; return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + (h < 12 ? '上午' : '下午') + ' ' + p(h % 12 || 12) + ':' + p(d.getMinutes()); }
+      function kindOf(n) { var e = n.split('.').pop().toLowerCase(); return { jpg: 'JPG 檔案', jpeg: 'JPG 檔案', png: 'PNG 檔案', txt: '文字文件', docx: 'Microsoft Word 文件', pdf: 'PDF 檔案', mp3: 'MP3 檔案', zip: '壓縮的 (zipped) 資料夾' }[e] || e.toUpperCase() + ' 檔案'; }
       function mark() {
         [].forEach.call(rows.children, function (r) { r.classList.toggle('sel', r.getAttribute('data-name') === st.sel); });
-        saveBtn.textContent = selected() ? '開啟(O)' : '存檔(S)';
+        saveBtn.textContent = opening || selected() ? '開啟(O)' : '存檔(S)';
       }
       function render() {
         var segs = st.path === '本機' ? [] : st.path.split('/'), sep = THIN('M5 3l4 4-4 4', 10, 10);
@@ -414,12 +416,12 @@
         arrs[0].classList.toggle('off', st.hi <= 0); arrs[1].classList.toggle('off', st.hi >= st.hist.length - 1); arrs[3].classList.toggle('off', !parent());
         var on = false;
         navs.forEach(function (n) { var hit = !on && n.getAttribute('data-path') === st.path; n.classList.toggle('sel', hit); if (hit) on = true; });
-        // 和存檔類型一樣的檔案才列出來
-        var show = items(st.path).filter(function (x) { return x.folder || /\.jpe?g$/i.test(x.name); });
+        // 和存檔類型一樣的檔案才列出來（開啟視窗是「所有檔案」，全部列出）
+        var show = items(st.path).filter(function (x) { return x.folder || opening || /\.jpe?g$/i.test(x.name); });
         if (st.path !== '本機') show.sort(function (a, b) { return (b.folder ? 1 : 0) - (a.folder ? 1 : 0) || collator.compare(a.name, b.name); });
         rows.innerHTML = show.map(function (x) {
-          return '<div class="fr" data-name="' + esc(x.name) + '" data-kq="dlg:item:' + esc(x.name) + '"><span style="width:235px">' + ico(x.folder ? (st.path === '本機' ? ICON[x.name] : 'folder') : 'file') + '<span>' + esc(x.name) + '</span></span>' +
-            '<span style="width:126px">' + (st.path === '本機' ? '' : when(x.date)) + '</span><span style="width:106px">' + (x.folder ? '檔案資料夾' : 'JPG 檔案') + '</span><span style="width:70px">' + (x.folder ? '' : Math.max(1, Math.ceil((x.size || 0) / 1024)) + ' KB') + '</span></div>';
+          return '<div class="fr" data-name="' + esc(x.name) + '" data-kq="dlg:item:' + esc(x.name) + '"><span style="width:235px">' + ico(x.folder ? (st.path === '本機' ? ICON[x.name] : 'folder') : opening && !/\.(jpe?g|png|gif|webp)$/i.test(x.name) ? 'page' : 'file') + '<span>' + esc(x.name) + '</span></span>' +
+            '<span style="width:126px">' + (st.path === '本機' ? '' : when(x.date)) + '</span><span style="width:106px">' + (x.folder ? '檔案資料夾' : opening ? kindOf(x.name) : 'JPG 檔案') + '</span><span style="width:70px">' + (x.folder ? '' : Math.max(1, Math.ceil((x.size || 0) / 1024)) + ' KB') + '</span></div>';
         }).join('') || '<div class="empty">沒有符合搜尋條件的項目</div>';
         mark();
       }
@@ -445,6 +447,7 @@
         if (st.path === '本機') return;
         var same = find(v);
         if (same && same.folder) { input.value = o.name; return go(join(same.name)); }
+        if (opening) { if (same) finish(same.name); return; }   // 開啟：只能開真的有的檔案
         if (!/\.(jpe?g|png|gif|webp)$/i.test(v)) v += '.jpg';
         if (find(v)) return ask(v);
         finish(v);
@@ -516,12 +519,17 @@
       if (o.onOpen) o.onOpen({ path: function () { return st.path; }, go: go });
       input.focus({ preventScroll: true }); input.select();
     }
+    // Windows「開啟」視窗（網頁上傳檔案用）：o＝{fs, dir, onOpen(api), onPick(檔名, 路徑), onCancel()}
+    function openDialog(o) {
+      saveDialog({ mode: 'open', name: '', fs: o.fs || {}, dir: o.dir, onOpen: o.onOpen, onSave: o.onPick, onCancel: o.onCancel || function () {}, onFs: o.onFs });
+    }
     function saveDialog(o) {
       closeDialog(); closeMenu();
       var row = function (icon, name, cls, pin) { return '<div class="si ' + (pin ? 'pinned ' : '') + (cls || '') + '">' + '<span class="tw">' + (pin ? '' : THIN(cls && /sub|shut/.test(cls) ? 'M5 3l4 4-4 4' : 'M3 5l4 4 4-4', 12, 12)) + '</span>' + ico(icon) + '<span>' + name + '</span>' + (pin ? '<span class="pin">' + THIN('M7 9v4M4 9h6L9 6V2H5v4z', 12, 12) + '</span>' : '') + '</div>'; };
       var block = el('<div class="block"></div>');
-      var box = el('<div class="dlg" role="dialog" aria-label="另存新檔">' +
-        '<div class="tt">' + CHROME_ICON + '<span>另存新檔</span><button data-act="cancel" aria-label="關閉">' + THIN('M2 2l10 10M12 2 2 12', 12, 12) + '</button></div>' +
+      var opening = o.mode === 'open';
+      var box = el('<div class="dlg" role="dialog" aria-label="' + (opening ? '開啟' : '另存新檔') + '">' +
+        '<div class="tt">' + CHROME_ICON + '<span>' + (opening ? '開啟' : '另存新檔') + '</span><button data-act="cancel" aria-label="關閉">' + THIN('M2 2l10 10M12 2 2 12', 12, 12) + '</button></div>' +
         '<div class="nav"><span class="arr off">' + svg(P.back, 16) + '</span><span class="arr off">' + svg(P.forward, 16) + '</span><span class="arr">' + THIN('M3 5l4 4 4-4', 12, 12) + '</span><span class="arr">' + THIN('M7 12V2M3 6l4-4 4 4') + '</span>' +
         '<div class="path">' + ico('down') + '<span>本機</span>' + THIN('M5 3l4 4-4 4', 10, 10) + '<span>下載</span><span class="rf">' + THIN('M3 5l4 4 4-4', 12, 12) + '</span>' + svg(P.refresh, 15) + '</div>' +
         '<div class="find"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.100"><circle cx="5.500" cy="5.500" r="4"/><path d="m8.500 8.500 4 4"/></svg>搜尋 下載</div></div>' +
@@ -536,6 +544,10 @@
         '<div class="form"><div class="row"><label>檔案名稱(N):</label><input class="in name" spellcheck="false" autocomplete="off">' + '<i class="dd">' + THIN('M3 5l4 4 4-4', 12, 12) + '</i>' + '</div>' +
         '<div class="row"><label>存檔類型(T):</label><div class="in">' + esc(o.type || 'JPG 檔案 (*.jpg)') + '</div>' + '<i class="dd">' + THIN('M3 5l4 4 4-4', 12, 12) + '</i>' + '</div></div>' +
         '<div class="dfoot"><span class="hide">' + THIN('M3 9l4-4 4 4', 12, 12) + '隱藏資料夾</span><button class="btn def" data-act="save" data-kq="save">存檔(S)</button><button class="btn" data-act="cancel" data-kq="cancel">取消</button><i class="grip"></i></div></div>');
+      if (opening) {
+        box.querySelector('.form').innerHTML = '<div class="row"><label>檔案名稱(N):</label><input class="in name" spellcheck="false" autocomplete="off"><div class="in" style="flex:none;width:170px;margin-left:8px">所有檔案 (*.*)</div><i class="dd">' + THIN('M3 5l4 4 4-4', 12, 12) + '</i></div>';
+        box.querySelector('.dfoot').innerHTML = '<button class="btn def" data-act="save" data-kq="open">開啟(O)</button><button class="btn" data-act="cancel" data-kq="cancel">取消</button><i class="grip"></i>';
+      }
 cr.appendChild(block); cr.appendChild(box);
       var W = cr.clientWidth, H = cr.clientHeight;
       var w = Math.min(940, W - 16), h = Math.min(560, H - 16);
@@ -765,7 +777,7 @@ cr.appendChild(block); cr.appendChild(box);
       },
       menu: openMenu, closeMenu: closeMenu,
       menuInfo: function () { return menu ? menu.info || {} : null; },
-      saveDialog: saveDialog, closeDialog: closeDialog,
+      saveDialog: saveDialog, openDialog: openDialog, closeDialog: closeDialog,
       setTabs: setTabs, setLoading: setLoading, setOmni: setOmni, setFind: setFind, setZoom: setZoom,
       setNotify: setNotify, setStatus: setStatus, setNewTab: setNewTab,
       setReserve: function (px) { reserve = px; layout(); },

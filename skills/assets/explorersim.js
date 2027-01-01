@@ -15,7 +15,9 @@
        clock: '2026-10-12T09:30:00', blurCommit: true,
        on: function (事件, 資料) {}
      });
-   事件：rename、dialog、invalid、delete、undo、open、navigate、close、reopen、unused、change
+   事件：rename、dialog、invalid、delete、undo、open、navigate、close、reopen、unused、change、
+         newfolder、move、copy、clip、select
+   選項 minimized:true＝一開始縮在工作列。
    定位（給引導和測試）：ex.find('item:<id>'｜'icon:<id>'｜'menu:重新命名'｜'rename'｜'taskbar:explorer'｜'nav:下載'｜'dlg:no')
    ============================================================ */
 (function () {
@@ -209,7 +211,9 @@
     '.menu.classic{width:282px;padding:4px 1px;border-color:#a0a0a0;border-radius:8px;font-size:12px;line-height:16px;background:#f9f9f9}',
     '.classic .mi{height:22.4px;border-radius:0}.classic .mi span{left:36px;top:3px}.classic .mi svg{left:9px;top:3px;width:16px;height:16px}.classic .mi .sub{left:auto;right:10px;top:6px;width:10px;height:10px}',
     '.classic .msep{margin:3px 4px}',
-    '.classic .mi:first-child span{font-weight:700}',
+    '.classic .mi[data-v="開啟(O)"] span{font-weight:700}',
+    /* 資料夾空白處：尺寸照老師電腦的截圖（125% 顯示，除以 1.25） */
+    '.menu.classic.blank{width:219px;border-color:#e5e5e5}.blank .msep{margin:3px 3px;background:#e5e5e5}.blank .mi small{right:20px;top:2px;color:#111}.classic.blank .mi span{top:2px}.blank .mi .sub path{stroke:#222}',
     /* 常用 */
     '.hsec{position:absolute;left:1px;height:20px;color:#1e3f7a;font-size:12px;line-height:20px;white-space:nowrap}.hsec svg{position:absolute;left:0;top:5px}.hsec span{position:absolute;left:15px}',
     '.ftile{position:absolute;width:220px;height:62px;border-radius:4px;white-space:nowrap}.ftile:hover{background:#e5f3ff}.ftile.sel{background:#cce8ff}',
@@ -257,7 +261,15 @@
     '.tk.act{background:#ebebeb}.tk.act::after{left:12px;width:16px;background:#0067c0}',
     '.tray{position:absolute;right:0;top:0;height:47px;width:230px;color:#111}',
     '.tray>span{position:absolute;top:16px}',
-    '.tray .clk{right:44px;top:7px;text-align:right;line-height:16px;white-space:nowrap}'
+    '.tray .clk{right:44px;top:7px;text-align:right;line-height:16px;white-space:nowrap}',
+    /* 多選、剪下、拖曳 */
+    '.row.cut .ic,.row.cut .nm{opacity:.5}',
+    '.row.drop,.tn.drop,.addr .cr.drop{background:#cce8ff;box-shadow:inset 0 0 0 1px #0078d4}',
+    '.dragimg{position:absolute;z-index:40;pointer-events:none;width:34px;height:34px;opacity:.85}',
+    '.dragimg svg{width:32px;height:32px}',
+    '.dragimg b{position:absolute;right:-8px;top:14px;min-width:18px;height:18px;border-radius:9px;background:#0078d4;color:#fff;font:600 11px/18px "Segoe UI",sans-serif;text-align:center}',
+    '.dragimg em{position:absolute;left:30px;top:30px;white-space:nowrap;background:#fff;border:1px solid #c4c4c4;padding:1px 6px;font-style:normal;color:#003399;box-shadow:1px 2px 4px rgba(0,0,0,.2)}',
+    '.mi:disabled span{color:#a0a0a0}.mi:disabled:hover{background:none}'
   ].join('');
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -298,11 +310,13 @@
     // store['下載']、store['圖片']、store['圖片/花']…＝每個資料夾裡的東西
     var store = { '下載': sorted((opt.files || []).map(make)) };
     Object.keys(opt.folders || {}).forEach(function (k) { store[k] = sorted((opt.folders[k] || []).map(make)); });
+    // 清單裡看得到的資料夾都打得開（沒給內容就是空的）
+    Object.keys(store).forEach(function (k) { store[k].forEach(function (f) { if (f.dir && !store[k + '/' + f.name]) store[k + '/' + f.name] = []; }); });
     // home＝從工作列打開時在哪裡（真的 Windows 是「常用」）；closed＝一開始沒開
     var home = opt.home || ROOT, browser = null;
     var recent = (opt.recent || []).map(make);
     if (home === '常用') store['常用'] = ['桌面', '下載', '文件', '圖片', '音樂', '影片'].map(function (n) { return make({ name: n, folder: true }); });
-    var st = { open: !opt.closed, min: false, folder: ROOT, hist: [ROOT], hi: 0, sel: null, focus: null, ren: null, menu: null, dlg: null, app: null, navScroll: 0 };
+    var st = { open: !opt.closed, min: !!opt.minimized, folder: ROOT, hist: [ROOT], hi: 0, sel: null, sels: [], anchor: null, focus: null, clip: null, drag: null, ren: null, menu: null, dlg: null, app: null, navScroll: 0 };
     var undo = [], trash = [];
 
     var ttlPath = (opt.path || ['本機']).slice();
@@ -332,11 +346,11 @@
 
     /* ---------- 畫面 ---------- */
     function cmdBar() {
-      var f = byId(st.sel), on = !!f;
+      var f = st.sels.length > 1 ? null : byId(st.sel), on = !!st.sel;
       var c = on ? G : D, a = on ? B : DB;
-      var h = '<button class="cb" style="left:12px;width:84px" data-k="unused" aria-label="新增"><span class="i" style="left:8px">' + IC.add() + '</span><span class="t" style="left:34px">新增</span><span class="cv" style="left:64px">' + IC.cv + '</span></button><span class="sep" style="left:99px"></span>';
+      var h = '<button class="cb" style="left:12px;width:84px" data-k="new" aria-label="新增"><span class="i" style="left:8px">' + IC.add() + '</span><span class="t" style="left:34px">新增</span><span class="cv" style="left:64px">' + IC.cv + '</span></button><span class="sep" style="left:99px"></span>';
       [['cut', '剪下', 106], ['copy', '複製', 154], ['paste', '貼上', 202], ['rename', '重新命名', 250], ['share', '共用', 298], ['trash', '刪除', 346]].forEach(function (x) {
-        var dis = x[0] === 'paste' || !on;
+        var dis = x[0] === 'paste' ? !st.clip : !on;
         h += '<button class="cb" style="left:' + x[2] + 'px;width:40px" data-k="c-' + x[0] + '" aria-label="' + x[1] + '" title="' + x[1] + '"' + (dis ? ' disabled' : '') + '>' + IC[x[0]](dis ? D : c, dis ? DB : a) + '</button>';
       });
       h += '<span class="sep" style="left:393px"></span>' +
@@ -405,7 +419,7 @@
       }).join('') + '<span class="sortc" style="left:136px;top:-3px">' + S(10, 6, '<path d="M1 4.800 5 1.200l4 3.600" stroke="#555"/>') + '</span>' +
         f.map(function (x, i) {
           var k = x.dir ? ['folder', '檔案資料夾'] : kind(x.name);
-          return '<div class="row' + (st.sel === x.id ? ' sel' : st.focus === x.id ? ' foc' : '') + '" data-k="row" data-id="' + x.id + '" style="top:' + (30.4 + i * PITCH) + 'px">' +
+          return '<div class="row' + (isSel(x.id) ? ' sel' : st.focus === x.id ? ' foc' : '') + (isCut(x.id) ? ' cut' : '') + '" data-k="row" data-id="' + x.id + '" style="top:' + (30.4 + i * PITCH) + 'px">' +
             '<span class="ic">' + IC[k[0]] + '</span><span class="nm">' + esc(x.name) + '</span><span class="c dt">' + fdate(x.date) + '</span><span class="c ty">' + k[1] + '</span><span class="c sz">' + (x.dir ? '' : kb(x.size)) + '</span></div>';
         }).join('') +
         (f.length ? '' : '<div class="empty">此資料夾是空的。</div>');
@@ -414,7 +428,7 @@
     // 常用：上面是快速存取的資料夾，下面是最近用過的檔案
     function drawHome() {
       var sec = function (top, name) { return '<div class="hsec" style="top:' + top + 'px">' + S(10, 10, '<path d="M1 3l4 4 4-4" stroke="#555"/>') + '<span>' + name + '</span></div>'; };
-      var row = function (x) { return (st.sel === x.id ? ' sel' : ''); };
+      var row = function (x) { return (isSel(x.id) ? ' sel' : ''); };
       list.innerHTML = sec(6, '快速存取') + shown().map(function (x, i) {
         return '<div class="row ftile' + row(x) + '" data-k="row" data-id="' + x.id + '" style="left:' + (20 + i % 5 * 228) + 'px;top:' + (32 + Math.floor(i / 5) * 65) + 'px;width:220px;height:62px">' +
           '<span class="ic">' + IC.folder + '</span><b class="nm">' + esc(x.name) + '</b><small>本機</small><span class="pin">' + S(11, 11, '<path d="M6.500 1 10 4.500 8 5 7 8 3 4l3-1zM3.500 7.500 1 10" stroke="#888" fill="#888"/>') + '</span></div>';
@@ -425,8 +439,10 @@
     }
     function status() {
       var f = shown(), x = st.sel && byId(st.sel);
+      var picked = st.sels.map(byId).filter(Boolean), n = picked.length;
+      var sum = picked.reduce(function (a, b) { return a + b.size; }, 0), anyDir = picked.some(function (b) { return b.dir; });
       $('.stat').innerHTML = '<span style="left:14px">' + (f.length + (st.folder === '常用' ? recent.length : 0)) + ' 個項目</span>' +
-        (x && f.length ? '<i style="left:68px"></i><span style="left:81px">已選取 1 個項目</span>' + (x.dir ? '' : '<span style="left:173px">' + sizeText(x.size) + '</span>') : '') +
+        (x && f.length ? '<i style="left:68px"></i><span style="left:81px">已選取 ' + n + ' 個項目</span>' + (anyDir ? '' : '<span style="left:173px">' + sizeText(sum) + '</span>') : '') +
         '<span class="vt on" style="right:27px">' + S(12, 12, '<path d="M1 1.500h10M1 4.500h10M1 7.500h10M1 10.500h10" stroke="#000"/>') + '</span>' +
         '<span class="vt" data-k="unused" style="right:6px">' + S(12, 12, '<path d="M1.500 1.500h9v7h-9zM1 10.500h10" stroke="#000"/>') + '</span>';
     }
@@ -451,14 +467,33 @@
     function paintSel() {
       [].forEach.call(list.querySelectorAll('.row'), function (r) {
         var id = r.getAttribute('data-id');
-        r.classList.toggle('sel', id === st.sel); r.classList.toggle('foc', id === st.focus && id !== st.sel);
+        r.classList.toggle('sel', isSel(id)); r.classList.toggle('foc', id === st.focus && !isSel(id));
+        r.classList.toggle('cut', isCut(id));
       });
       cmdBar(); status();
       var r = st.sel && list.querySelector('.row[data-id="' + st.sel + '"]');
       if (r) { if (r.offsetTop < list.scrollTop + 30) list.scrollTop = r.offsetTop - 30; else if (r.offsetTop + 28 > list.scrollTop + list.clientHeight) list.scrollTop = r.offsetTop + 28 - list.clientHeight; }
       emit('change');
     }
-    function select(id) { st.sel = id; st.focus = id; paintSel(); }
+    function select(id) { setSel(id ? [id] : []); st.focus = st.anchor = id; paintSel(); }
+    function isSel(id) { return st.sels.indexOf(id) >= 0; }
+    function isCut(id) { return !!st.clip && st.clip.cut && st.clip.ids.indexOf(id) >= 0; }
+    // 所有改選取的地方都走這裡；sel＝最後點的那一個
+    function setSel(ids, main) { st.sels = ids.slice(); st.sel = !ids.length ? null : ids.indexOf(main) >= 0 ? main : ids[ids.length - 1]; }
+    // Ctrl＋點：加選或取消；Shift＋點：從上次點的那個到這個
+    function toggleSel(id) {
+      var ids = st.sels.slice(), i = ids.indexOf(id);
+      if (i >= 0) ids.splice(i, 1); else ids.push(id);
+      setSel(ids, id); st.focus = st.anchor = id; paintSel();
+    }
+    function rangeSel(id, add) {
+      var all = shown().map(function (f) { return f.id; });
+      var a = all.indexOf(st.anchor), b = all.indexOf(id);
+      if (a < 0) a = b;
+      var part = all.slice(Math.min(a, b), Math.max(a, b) + 1);
+      var ids = add ? st.sels.filter(function (x) { return part.indexOf(x) < 0; }).concat(part) : part;
+      setSel(ids, id); st.focus = id; paintSel();
+    }
 
     /* ---------- 改名 ---------- */
     function mountRename() {
@@ -506,7 +541,7 @@
       var f = byId(id); if (!f || folderOf(id) !== st.folder || st.dlg) return;
       closeMenu(); clearSlow();
       if (st.ren) { if (st.ren.id === id) { st.ren.input.focus(); return; } commit(); }
-      st.sel = st.focus = id; st.ren = { id: id, value: f.name };
+      setSel([id]); st.focus = st.anchor = id; st.ren = { id: id, value: f.name };
       paintSel(); mountRename(); emit('change');
     }
     function endRename() { hideTip(); st.ren = null; drawList(); status(); cmdBar(); emit('change'); }
@@ -536,25 +571,172 @@
       if (oe && oe !== ne) dialog('ext', { from: f.name, to: name }, function (yes) { if (yes) next(); else { endRename(); emit('keptext', { id: f.id }); } });
       else next();
     }
+    // @show C（主畫面背景程式碼）
     function apply(f, name) {
       var from = f.name;
       undo.push({ type: 'rename', id: f.id, from: from });
+      moveKeys(f, folderOf(f.id), name);
       f.name = name;
       endRename();
       emit('rename', { id: f.id, from: from, to: name });
     }
+    // @end
     function remove(id) {
       if (folderOf(id) !== st.folder) return;
-      var files = shown(), i = files.indexOf(byId(id));
-      var f = files.splice(i, 1)[0];
-      undo.push({ type: 'delete', file: f, at: i, folder: st.folder });
-      st.sel = st.focus = null; paint(); emit('delete', { id: f.id, name: f.name });
+      var ids = isSel(id) && st.sels.length > 1 ? st.sels.slice() : [id], files = shown(), gone = [];
+      ids.forEach(function (x) {
+        var f = byId(x), i = files.indexOf(f);
+        if (i < 0) return;
+        files.splice(i, 1);
+        gone.push({ type: 'delete', file: f, at: i, folder: st.folder });
+      });
+      undo.push(gone.length > 1 ? { type: 'deletes', list: gone } : gone[0]);
+      setSel([]); st.focus = null; paint();
+      gone.forEach(function (g) { emit('delete', { id: g.file.id, name: g.file.name }); });
     }
     function doUndo() {
       var u = undo.pop(); if (!u) return;
-      if (u.type === 'delete') { store[u.folder].splice(u.at, 0, u.file); st.sel = st.focus = u.file.id; paint(); emit('undo', { id: u.file.id, to: u.file.name }); return; }
-      var f = byId(u.id); if (!f) return;
-      f.name = u.from; st.sel = st.focus = f.id; paint(); emit('undo', { id: f.id, to: f.name });
+      var back = function (d) { store[d.folder].splice(d.at, 0, d.file); };
+      var done = function (ids, name) { setSel(ids.filter(function (x) { return folderOf(x) === st.folder; })); st.focus = st.sel; paint(); emit('undo', { id: ids[0], to: name }); emit('change'); };
+      if (u.type === 'delete') { back(u); return done([u.file.id], u.file.name); }
+      if (u.type === 'deletes') { u.list.slice().reverse().forEach(back); return done(u.list.map(function (d) { return d.file.id; }), ''); }
+      if (u.type === 'new' || u.type === 'copy') {
+        u.ids.forEach(function (x) { var k = folderOf(x); if (k !== null) store[k].splice(store[k].indexOf(byId(x)), 1); });
+        return done([u.ids[0]], '');
+      }
+      if (u.type === 'move') {
+        u.list.slice().reverse().forEach(function (m) {
+          var f = byId(m.id), k = folderOf(m.id); if (!f) return;
+          store[k].splice(store[k].indexOf(f), 1);
+          moveKeys(f, k, m.name, m.from);
+          f.name = m.name; store[m.from].splice(m.at, 0, f);
+        });
+        return done(u.list.map(function (m) { return m.id; }), '');
+      }
+      var g = byId(u.id); if (!g) return;
+      moveKeys(g, folderOf(g.id), u.from);
+      g.name = u.from; done([g.id], g.name);
+    }
+
+    /* ---------- 新增資料夾、剪下複製貼上、搬移 ---------- */
+    // 資料夾改名或搬走時，裡面的東西跟著走
+    function moveKeys(f, folder, name, to) {
+      if (!f.dir || folder === null || folder === '常用') return;
+      var a = folder + '/' + f.name, b = (to || folder) + '/' + name;
+      if (a === b) return;
+      Object.keys(store).forEach(function (k) {
+        if (k === a || k.indexOf(a + '/') === 0) { store[b + k.slice(a.length)] = store[k]; delete store[k]; }
+      });
+    }
+    function unique(name, folder, dir, tag) {
+      var e = dir ? '' : extOf(name), stem = name.slice(0, name.length - e.length) + (tag || ''), n = 2, out = stem + e;
+      while (byName(out, folder)) out = stem + ' (' + (n++) + ')' + e;
+      return out;
+    }
+    function canHold(path) { return !!path && path !== '常用' && path !== '本機' && path !== '網路' && path !== '本機磁碟 (C:)'; }
+    function newFolder() {
+      if (!canHold(st.folder) || st.dlg) return emit('unused', { what: '新增' });
+      if (st.ren) commit();
+      if (st.dlg) return;
+      var f = make({ name: unique('新增資料夾', st.folder, true), folder: true });
+      (store[st.folder] = store[st.folder] || []).push(f);   // 和真的一樣，新的先放在最下面
+      store[st.folder + '/' + f.name] = [];
+      undo.push({ type: 'new', ids: [f.id] });
+      setSel([f.id]); st.focus = st.anchor = f.id; paint();
+      emit('newfolder', { id: f.id, folder: st.folder });
+      startRename(f.id);
+      return f.id;
+    }
+    function clip(cut) {
+      if (!st.sels.length) return;
+      st.clip = { ids: st.sels.slice(), cut: cut };
+      cmdBar(); paintSel(); emit('clip', { cut: cut });
+    }
+    function paste(to) {
+      var c = st.clip; if (!c) return;
+      to = to || st.folder;
+      if (c.cut) st.clip = null;
+      move(c.ids, to, !c.cut);
+      paint(); emit('change');
+    }
+    function move(ids, to, copy) {
+      if (!canHold(to)) return false;
+      if (st.ren) commit();
+      var list = [], made = [], names = [], from = null;
+      store[to] = store[to] || [];
+      ids.forEach(function (id) {
+        var f = byId(id), k = f && folderOf(id);
+        if (!f || k === '常用' || !copy && k === to) return;
+        var path = k + '/' + f.name;
+        if (f.dir && (to === path || to.indexOf(path + '/') === 0)) return;
+        from = k;
+        var name = unique(f.name, to, f.dir, copy && k === to ? ' - 複製' : '');
+        if (copy) {
+          var x = make({ name: name, folder: f.dir, size: f.size, date: f.date, text: f.text, img: f.img });
+          store[to].push(x); made.push(x.id); names.push(name);
+          if (f.dir) store[to + '/' + name] = (store[path] || []).map(make);
+        } else {
+          var at = store[k].indexOf(f);
+          list.push({ id: id, from: k, at: at, name: f.name });
+          store[k].splice(at, 1);
+          moveKeys(f, k, name, to);
+          f.name = name; store[to].push(f); made.push(id); names.push(name);
+        }
+      });
+      if (!made.length) return false;
+      sorted(store[to]);
+      undo.push(copy ? { type: 'copy', ids: made } : { type: 'move', list: list });
+      setSel(to === st.folder ? made : []); st.focus = st.sel; paint();
+      emit(copy ? 'copy' : 'move', { ids: made, names: names, from: from, to: to }); emit('change');
+      return true;
+    }
+
+    /* ---------- 拖曳檔案到資料夾 ---------- */
+    var noClick = false;
+    function dropAt(x, y) {
+      var el = sr.elementFromPoint(x, y), n = el && el.closest('[data-k]');
+      if (!n || !st.drag) return null;
+      var k = n.getAttribute('data-k'), to = null;
+      if (k === 'row') {
+        var f = byId(n.getAttribute('data-id'));
+        if (f && f.dir && st.folder !== '常用' && st.drag.ids.indexOf(f.id) < 0) to = st.folder + '/' + f.name;
+      } else if (k === 'nav' || k === 'crumb') to = n.getAttribute('data-v');
+      return canHold(to) && to !== st.folder ? { el: n, to: to } : null;
+    }
+    function clearDrop() { [].forEach.call(sr.querySelectorAll('.drop'), function (n) { n.classList.remove('drop'); }); }
+    function dragMove(e) {
+      var d = st.drag; if (!d) return;
+      if (!d.on) {
+        if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 6) return;
+        d.on = true; clearSlow();
+        if (!isSel(d.id)) select(d.id);
+        d.ids = st.sels.slice();
+        var f = byId(d.id);
+        d.img = document.createElement('div'); d.img.className = 'dragimg';
+        d.img.innerHTML = IC[f.dir ? 'folder' : kind(f.name)[0]] + (d.ids.length > 1 ? '<b>' + d.ids.length + '</b>' : '') + '<em hidden></em>';
+        layer.appendChild(d.img);
+      }
+      var a = root.getBoundingClientRect();
+      d.img.style.left = (e.clientX - a.left + 6) + 'px'; d.img.style.top = (e.clientY - a.top + 4) + 'px';
+      clearDrop();
+      var t = dropAt(e.clientX, e.clientY), tip = d.img.querySelector('em');
+      d.over = t ? t.to : null;
+      if (t) { t.el.classList.add('drop'); tip.textContent = (e.ctrlKey ? '＋ 複製到 ' : '→ 移至 ') + leaf(t.to); }
+      tip.hidden = !t;
+      emit('change');
+    }
+    function endDrag(e) {
+      var d = st.drag; if (!d) return;
+      window.removeEventListener('pointermove', dragMove);
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
+      var t = d.on && e && e.type === 'pointerup' ? dropAt(e.clientX, e.clientY) : null;
+      st.drag = null; clearDrop();
+      if (!d.on) return;
+      d.img.remove();
+      noClick = true; setTimeout(function () { noClick = false; }, 0);
+      if (t) move(d.ids, t.to, e.ctrlKey);
+      emit('change');
     }
 
     /* ---------- 氣球提示 ---------- */
@@ -590,10 +772,48 @@
     }
 
     /* ---------- 右鍵選單 ---------- */
-    function closeMenu() { if (!st.menu) return; st.menu.el.remove(); st.menu.shade.remove(); st.menu = null; emit('change'); }
+    function closeSub() { if (st.menu && st.menu.sub) { st.menu.sub.remove(); st.menu.sub = null; emit('change'); } }
+    function openSub(btn) {
+      if (!st.menu || st.menu.sub) return;
+      var el = document.createElement('div'); el.className = st.menu.el.className; el.setAttribute('role', 'menu'); el.style.width = '190px';
+      el.innerHTML = newItems();
+      layer.appendChild(el);
+      var a = root.getBoundingClientRect(), b = btn.getBoundingClientRect(), m = st.menu.el.getBoundingClientRect();
+      var x = m.right - a.left - 3, H = root.clientHeight - (hasTask ? 48 : 0);
+      if (x + el.offsetWidth > root.clientWidth - 4) x = m.left - a.left - el.offsetWidth + 3;
+      el.style.left = x + 'px';
+      el.style.top = Math.max(2, Math.min(b.top - a.top - 4, H - el.offsetHeight - 4)) + 'px';
+      el.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); });
+      el.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+      st.menu.sub = el; emit('change');
+    }
+    function newItems() {
+      return mi('資料夾(F)', IC.folder) + mi('捷徑(S)', IC.mMore) + SEP + mi('文字文件', IC.mNote) + mi('壓縮的 (zipped) 資料夾', IC.mZip);
+    }
+    // 命令列的「新增」
+    function openNewMenu() {
+      closeMenu(); clearSlow();
+      var el = document.createElement('div'); el.className = 'menu'; el.setAttribute('role', 'menu');
+      var shade = document.createElement('div'); shade.className = 'shade';
+      el.innerHTML = newItems().replace('資料夾(F)<', '資料夾<').replace('捷徑(S)<', '捷徑<').replace('data-v="資料夾(F)"', 'data-v="資料夾"');
+      el.style.cssText = 'left:12px;top:80px';
+      layer.appendChild(shade); layer.appendChild(el);
+      st.menu = { el: el, shade: shade, id: null, bar: true };
+      shade.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); closeMenu(); });
+      el.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+      emit('change'); emit('menu', { id: null });
+    }
+    function closeMenu() { if (!st.menu) return; if (st.menu.sub) st.menu.sub.remove(); st.menu.el.remove(); st.menu.shade.remove(); st.menu = null; emit('change'); }
     function mi(label, icon, key, sub) {
       return '<button class="mi" data-k="m" data-v="' + esc(label) + '">' + (icon || '') + '<span>' + label + '</span>' + (key ? '<small>' + key + '</small>' : '') + (sub ? IC.right.replace('<svg', '<svg class="sub"') : '') + '</button>';
     }
+    // 沒有可復原的動作時整項不出現；名稱跟著上一個動作
+    var UNDO_NAME = { rename: '重新命名', delete: '刪除', deletes: '刪除', new: '新增', copy: '複製', move: '移動' };
+    function undoItem() {
+      var u = undo[undo.length - 1]; if (!u) return '';
+      return mi('復原(U)', '', 'Ctrl+Z').replace('<span>復原(U)', '<span>復原 ' + (UNDO_NAME[u.type] || '刪除') + '(U)');
+    }
+    var TERM = '<svg viewBox="0 0 16 16"><rect y="1.5" width="16" height="13" rx="1.5" fill="#2b2b2b"/><rect x="1" y="2.5" width="14" height="2" fill="#d6d6d6"/><path d="M3 7l2.5 2L3 11M7 11.5h4" fill="none" stroke="#fff" stroke-width="1.2"/></svg>';
     function mbtn(label, icon) { return '<button data-k="m" data-v="' + label + '" aria-label="' + label + '" title="' + label + '">' + icon + '</button>'; }
     var SEP = '<div class="msep"></div>';
     function openMenu(x, y, id) {
@@ -603,7 +823,12 @@
       var shade = document.createElement('div'); shade.className = 'shade';
       var iconRow = '<div class="mrow">' + mbtn('剪下', IC.cut(G, B)) + mbtn('複製', IC.copy(G, B)) + mbtn('重新命名', IC.rename(G, B)) + mbtn('共用', IC.share(G, B)) + mbtn('刪除', IC.trash(G)) + '</div>';
       var items;
-      if (!f) items = mi('檢視', IC.view(), '', 1) + mi('排序方式', IC.sort(), '', 1) + SEP + mi('復原', IC.back, 'Ctrl+Z') + mi('新增', IC.add(), '', 1) + SEP + mi('內容', IC.mProp, 'Alt+Enter');
+      var folderItems = mi('開啟(O)') + mi('在新視窗中開啟(E)') + mi('釘選到快速存取') + SEP + mi('傳送到(N)', '', '', 1) + SEP + mi('剪下(T)') + mi('複製(C)') + (st.clip ? mi('貼上(P)') : '') + SEP + mi('建立捷徑(S)') + mi('刪除(D)') + mi('重新命名(M)') + SEP + mi('內容(R)');
+      var blank = !f && menuKind === 'classic';
+      if (blank) el.className += ' blank';
+      if (blank) items = mi('檢視(V)', '', '', 1) + mi('排序方式(O)', '', '', 1) + mi('分組方式(P)', '', '', 1) + mi('重新整理(E)') + SEP + mi('自訂此資料夾(F)...') + SEP + mi('貼上(P)').replace('<button', st.clip ? '<button' : '<button disabled') + undoItem() + mi('在終端中開啟', TERM) + SEP + mi('新增(W)', '', '', 1) + SEP + mi('內容(R)');
+      else if (!f) items = mi('檢視', IC.view(), '', 1) + mi('排序方式', IC.sort(), '', 1) + SEP + mi('復原', IC.back, 'Ctrl+Z') + mi('新增', IC.add(), '', 1) + SEP + mi('內容', IC.mProp, 'Alt+Enter');
+      else if (menuKind === 'classic' && f.dir) items = folderItems;
       else if (menuKind === 'classic') items = mi('開啟(O)') + mi('編輯(E)') + mi('列印') + SEP + mi('使用 Microsoft Defender 掃描...', IC.shield) + mi('開啟檔案(H)', '', '', 1) + mi('複製路徑(A)') + mi('分享', IC.mShare) + SEP + mi('傳送到(N)', '', '', 1) + SEP + mi('剪下(T)') + mi('複製(C)') + SEP + mi('建立捷徑(S)') + mi('刪除(D)') + mi('重新命名(M)') + SEP + mi('內容(R)');
       else items = mi('開啟', IC.mOpen, 'Enter') + mi('開啟檔案', IC.mWith, '', 1) + mi('新增至我的最愛', IC.mStar) + mi('壓縮成 ZIP 檔案', IC.mZip) + mi('複製路徑', IC.mPath, 'Ctrl+Shift+C') + mi('內容', IC.mProp, 'Alt+Enter') + SEP +
         (k === 'txt' ? mi('在記事本中編輯', IC.mNote) + SEP : '') + mi('顯示其他選項', IC.mMore, 'Shift+F10');
@@ -623,12 +848,21 @@
       shade.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); closeMenu(); });
       el.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); });
       el.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+      // 滑到「新增」就打開子選單，滑到別的項目就收起來
+      el.addEventListener('pointerover', function (e) {
+        var b = e.target.closest('.mi'); if (!b) return;
+        if (/^新增(\(W\))?$/.test(b.getAttribute('data-v'))) openSub(b); else closeSub();
+      });
       emit('change'); emit('menu', { id: id });
     }
     function pickMenu(label) {
       var id = st.menu && st.menu.id;
       var plain = label.replace(/\(.\)$/, '');
+      if (plain === '新增' && st.menu) return openSub(st.menu.el.querySelector('.mi[data-v^="新增"]'));
       closeMenu();
+      if (plain === '資料夾') return newFolder();
+      if (plain === '剪下' || plain === '複製') { if (id && !isSel(id)) select(id); return clip(plain === '剪下'); }
+      if (plain === '貼上') { var f = id && byId(id); return paste(f && f.dir ? folderOf(id) + '/' + f.name : null); }
       if (plain === '重新命名') return startRename(id);
       if (plain === '刪除') return remove(id);
       if (plain === '開啟' || plain === '在記事本中編輯' || plain === '編輯') return openFile(id);
@@ -662,7 +896,7 @@
     function go(folder, keepHist) {
       if (folder === st.folder || !known(folder)) { if (!known(folder)) emit('unused', { what: folder }); return; }
       if (st.ren) commit();
-      st.folder = folder; st.sel = st.focus = null;
+      st.folder = folder; setSel([]); st.focus = st.anchor = null;
       if (!keepHist) { st.hist = st.hist.slice(0, st.hi + 1); st.hist.push(folder); st.hi++; }
       list.scrollTop = 0;
       paint(); emit('navigate', { folder: folder }); emit('change');
@@ -672,12 +906,12 @@
       if (!st.open) return;
       if (st.ren) commit();
       closeMenu();
-      if (min) st.min = true; else { st.open = false; st.sel = st.focus = null; }
+      if (min) st.min = true; else { st.open = false; setSel([]); st.focus = null; }
       paint(); emit('close', { min: !!min }); emit('change');
     }
     function openWindow() {
       if (st.open && !st.min) { st.min = true; paint(); emit('close', { min: true }); emit('change'); return; }
-      if (!st.open) { st.folder = home; st.hist = [home]; st.hi = 0; st.sel = st.focus = null; st.navScroll = 0; }
+      if (!st.open) { st.folder = home; st.hist = [home]; st.hi = 0; setSel([]); st.focus = null; st.navScroll = 0; }
       st.open = true; st.min = false; paint(); focusRoot(); emit('reopen'); emit('change');
     }
 
@@ -686,28 +920,43 @@
     function clearSlow() { clearTimeout(slowT); slowT = 0; }
     function keyOf(e) { var n = e.target.closest ? e.target.closest('[data-k]') : null; return n; }
     root.addEventListener('pointerdown', function (e) {
+      clearSlow();   // 開始別的動作：取消等待中的慢點改名
       if (st.dlg) return;
       var n = keyOf(e), k = n && n.getAttribute('data-k');
       if (k === 'ren') return;
       if (st.ren) { commit(); if (st.dlg) return; }
       if (k !== 'find' && !e.target.closest('textarea')) { e.preventDefault(); focusRoot(); }
+      if (k === 'row' && e.button === 0 && !st.menu && st.folder !== '常用') {
+        endDrag();
+        st.drag = { id: n.getAttribute('data-id'), x: e.clientX, y: e.clientY, on: false };
+        window.addEventListener('pointermove', dragMove);
+        window.addEventListener('pointerup', endDrag);
+        window.addEventListener('pointercancel', endDrag);
+      }
     });
     root.addEventListener('click', function (e) {
-      var n = keyOf(e);
+      if (noClick) return;
+      var n = keyOf(e), ctrl = e.ctrlKey || e.metaKey;
       if (st.dlg) { if (n && /^dlg-/.test(n.getAttribute('data-k'))) st.dlg.done(n.getAttribute('data-k') === 'dlg-yes'); return; }
       if (!n) {
-        if (e.target === list || (e.target.closest && e.target.closest('.list'))) { clearSlow(); if (st.sel) select(null); }
+        if (e.target === list || (e.target.closest && e.target.closest('.list'))) { clearSlow(); if (st.sel && !ctrl && !e.shiftKey) { select(null); emit('select', { ids: [] }); } }
         return;
       }
       var k = n.getAttribute('data-k'), v = n.getAttribute('data-v');
       if (k === 'row') {
         var id = n.getAttribute('data-id'), now = Date.now();
         var onName = e.target.closest && e.target.closest('.nm, .ic');
+        if (ctrl || e.shiftKey) {
+          clearSlow(); last = { id: null, t: now };
+          if (e.shiftKey) rangeSel(id, ctrl); else toggleSel(id);
+          emit('select', { ids: st.sels.slice(), id: id, ctrl: ctrl, shift: e.shiftKey });
+          return;
+        }
         if (e.detail >= 2) { clearSlow(); return; }
         // 已經選取的檔案，隔一下再點一次名字＝改名
         if (st.sel === id && onName && e.target.closest('.nm') && now - last.t > 500) { clearSlow(); slowT = setTimeout(function () { if (st.sel === id && st.open && !st.menu) startRename(id); }, 500); }
         last = { id: id, t: now };
-        if (st.sel !== id) select(id);
+        if (st.sel !== id || st.sels.length > 1) { select(id); emit('select', { ids: [id], id: id }); }
         return;
       }
       if (k === 'ren') return;
@@ -726,13 +975,16 @@
       if (k === 'appclose') return closeApp();
       if (k === 'c-rename') return startRename(st.sel);
       if (k === 'c-trash') return remove(st.sel);
+      if (k === 'new') return openNewMenu();
+      if (k === 'c-cut' || k === 'c-copy') return clip(k === 'c-cut');
+      if (k === 'c-paste') return paste();
       if (k === 'find') return;
       if (k === 'unused' || /^c-/.test(k)) emit('unused', { what: n.getAttribute('aria-label') || '' });
     });
     root.addEventListener('dblclick', function (e) {
       if (st.dlg) return;
       var n = keyOf(e);
-      if (n && n.getAttribute('data-k') === 'row') { clearSlow(); openFile(n.getAttribute('data-id')); }
+      if (n && n.getAttribute('data-k') === 'row' && !e.ctrlKey && !e.shiftKey) { clearSlow(); openFile(n.getAttribute('data-id')); }
     });
     root.addEventListener('contextmenu', function (e) {
       var n = keyOf(e), k = n && n.getAttribute('data-k');
@@ -740,13 +992,14 @@
       e.preventDefault();
       if (st.dlg || st.app && e.target.closest('.app')) return;
       var a = root.getBoundingClientRect(), x = e.clientX - a.left, y = e.clientY - a.top;
-      if (k === 'row') { var id = n.getAttribute('data-id'); if (st.ren) commit(); if (st.dlg) return; select(id); openMenu(x, y, id); }
+      if (k === 'row') { var id = n.getAttribute('data-id'); if (st.ren) commit(); if (st.dlg) return; if (!isSel(id)) select(id); openMenu(x, y, id); }
       else if (e.target.closest('.list')) { select(null); openMenu(x, y, null); }
     });
-    root.addEventListener('wheel', function (e) { if (e.target.closest('.tree, .sbar')) { e.preventDefault(); scrollNav(e.deltaY > 0 ? 48 : -48); } }, { passive: false });
+    root.addEventListener('wheel', function (e) { clearSlow(); if (e.target.closest('.tree, .sbar')) { e.preventDefault(); scrollNav(e.deltaY > 0 ? 48 : -48); } }, { passive: false });
 
     /* ---------- 鍵盤 ---------- */
     function onKey(e) {
+      clearSlow();   // 按了任何鍵（含快捷鍵）就不改名了，不然 Ctrl+X 之後改名框還會跳出來
       if (e.isComposing || e.keyCode === 229) return;
       var a = document.activeElement;
       if (opt.readonly || browser && browser.active || a && a !== document.body && a !== sh) return;   // 示範中、或焦點在本站的按鈕上就不管
@@ -760,7 +1013,7 @@
         else return;
         e.preventDefault(); return;
       }
-      if (st.menu) { if (k === 'Escape') { e.preventDefault(); closeMenu(); } else if (k === 'm' || k === 'M') { if (menuKind === 'classic' && st.menu.id) { e.preventDefault(); pickMenu('重新命名'); } } return; }
+      if (st.menu) { if (k === 'Escape') { e.preventDefault(); closeMenu(); } else if (menuKind === 'classic' && !st.menu.id && (k === 'w' || k === 'W')) { e.preventDefault(); pickMenu('新增'); } else if (st.menu.sub && (k === 'f' || k === 'F')) { e.preventDefault(); pickMenu('資料夾'); } else if (k === 'm' || k === 'M') { if (menuKind === 'classic' && st.menu.id) { e.preventDefault(); pickMenu('重新命名'); } } return; }
       if (st.app) { if (k === 'Escape') closeApp(); return; }
       if (!st.open || st.min) return;
       var f = shown(), i = -1;
@@ -774,6 +1027,8 @@
       else if (k === 'Enter') { if (st.sel) { e.preventDefault(); openFile(st.sel); } }
       else if (k === 'Delete') { if (st.sel) { e.preventDefault(); remove(st.sel); } }
       else if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); doUndo(); }
+      else if ((e.ctrlKey || e.metaKey) && /^[xcv]$/i.test(k)) { e.preventDefault(); if (/v/i.test(k)) paste(); else clip(/x/i.test(k)); }
+      else if ((e.ctrlKey || e.metaKey) && /^a$/i.test(k)) { e.preventDefault(); setSel(f.map(function (x) { return x.id; })); paintSel(); emit('select', { ids: st.sels.slice() }); }
       else if (k === 'Escape' && st.sel) select(null);
     }
     document.addEventListener('keydown', onKey);
@@ -790,6 +1045,13 @@
       if (t === 'menu') return st.menu ? sr.querySelector('.menu .mi[data-v="' + v + '"], .menu .mi[data-v^="' + v + '("]') || sr.querySelector('.menu [data-v="' + v + '"]') : null;
       if (t === 'dlg') return sr.querySelector('.dlg .foot .' + (v === 'yes' ? 'y' : 'n'));
       if (gone) return null;
+      if (t === 'cmd') return sr.querySelector('[data-k="' + v + '"]');
+      if (t === 'win') return sr.querySelector('.wc.' + v);
+      if (t === 'folder') { var d = byName(v); n = d && list.querySelector('.row[data-id="' + d.id + '"]'); return n || null; }
+      if (t === 'blank') {   // 清單下面的空白處
+        var box = list.getBoundingClientRect();
+        return { left: box.left + 180, top: box.top + Math.min(box.height - 60, 48 + shown().length * PITCH), width: 200, height: 40 };
+      }
       if (t === 'rename') n = st.ren && st.ren.input;
       else if (t === 'row' || t === 'name' || t === 'icon' || t === 'item') {
         var row = list.querySelector('.row[data-id="' + v + '"]');
@@ -812,13 +1074,19 @@
         return {
           open: st.open && !st.min, folder: st.folder, selected: st.sel, menu: !!st.menu, menuFor: st.menu ? st.menu.id : null, dialog: st.dlg ? st.dlg.type : '',
           renaming: st.ren ? { id: st.ren.id, value: st.ren.value } : null, app: st.app ? st.app.id : null,
-          files: store[ROOT].map(function (f) { return { id: f.id, name: f.name }; }),
+          files: store[ROOT].map(function (f) { return { id: f.id, name: f.name, folder: f.dir }; }),
+          selection: st.sels.slice(), min: st.open && st.min, running: st.open,
+          clip: st.clip ? { ids: st.clip.ids.slice(), cut: st.clip.cut } : null,
+          pressing: st.drag ? st.drag.id : null, dragging: st.drag && st.drag.on ? st.drag.id : null, over: st.drag && st.drag.on ? st.drag.over : null,
+          sub: !!(st.menu && st.menu.sub),
           list: shown().map(function (f) { return { id: f.id, name: f.name, folder: f.dir }; })
         };
       },
       // 另一個視窗（瀏覽器）的狀態：工作列照它畫底線。沒呼叫過就和以前一樣
       setBrowser: function (b) { browser = b; taskbar(); },
       file: byId, byName: byName, folderOf: folderOf, open: openFile,
+      newFolder: newFolder, move: move, toggle: toggleSel, openNewMenu: openNewMenu,
+      openBlankMenu: function () { var a = root.getBoundingClientRect(), r = find('blank'); if (r) { select(null); openMenu(r.left - a.left + 40, r.top - a.top + 10, null); } },
       // 外層要另外把這個元件放到最上面；沒被點到的地方讓滑鼠穿過去
       openOnTop: function (id) { root.classList.add('float'); openFile(id); },
       endTop: function () { if (!root.classList.contains('float')) return; root.classList.remove('float'); closeApp(); },
@@ -832,7 +1100,7 @@
       },
       pickMenu: pickMenu, undo: doUndo, openWindow: openWindow, closeWindow: closeWindow, go: go, remove: remove,
       answer: function (yes) { if (st.dlg) st.dlg.done(yes); },
-      destroy: function () { clearSlow(); hideTip(); document.removeEventListener('keydown', onKey); if (ro) ro.disconnect(); st.ren = null; host.remove(); }
+      destroy: function () { clearSlow(); endDrag(); hideTip(); document.removeEventListener('keydown', onKey); if (ro) ro.disconnect(); st.ren = null; host.remove(); }
     };
   }
 

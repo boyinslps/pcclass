@@ -301,3 +301,108 @@
     return out;
   };
 })();
+
+/* ============================================================
+   電腦快手｜C7 上傳檔案（判定器 upload＋小步驟）｜made by 資訊老師黃博胤
+   班級網站按「上傳」→ Windows「開啟」視窗（chromesim.js 的 openDialog）→ 找到資料夾 → 選檔 → 開啟。
+   params = { dir:'圖片/自然作業', file:'石虎觀察.jpg', fs:{路徑:[{name, folder?, size?}]}, homework:'作業名稱', tasks:[找資料夾, 上傳] }
+   判定：上傳的檔名和所在資料夾都對。選錯可以再按「上傳」重選。
+   ============================================================ */
+(function () {
+  'use strict';
+  var C = window.Checkers = window.Checkers || {}, Guide = window.Guide = window.Guide || {};
+  Guide.steps = Guide.steps || {};
+  function esc(s) { return window.ChromeSim.esc(s); }
+  function pause(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function pretty(p) { return '「' + p.split('/').join('」裡的「') + '」'; }
+
+  C.upload = function (el, p, ctx) {
+    var list = p.tasks, dir = p.dir, parts = dir.split('/');
+    var cur = 0, dead = false, finished = false, dlg = null, poll = null;
+    var box = document.createElement('div');
+    box.className = 'sim';
+    box.style.cssText = 'display:flex;flex-direction:column;width:100%;height:100%;min-height:420px';
+    if (ctx.mode === 'race') box.innerHTML = '<div class="ck-tasks" style="padding:0 12px">' + list.map(function (t, k) { return '<div class="task" data-k="' + k + '"><span class="dot">' + (k + 1) + '</span><span>' + esc(t) + '</span></div>'; }).join('') + '</div>';
+    var area = document.createElement('div'); area.style.cssText = 'flex:1;min-height:0;position:relative';
+    box.appendChild(area); el.appendChild(box);
+    function paint() { [].forEach.call(box.querySelectorAll('.task'), function (d, k) { d.classList.toggle('done', k < cur); d.classList.toggle('now', k === cur); d.classList.toggle('is-now', k === cur); }); }
+    var files = JSON.parse(JSON.stringify(p.fs));
+    var win = window.ChromeSim.create(area, { on: function (ev) { if (!dead && (ev === 'unused' || ev === 'omnibox' || ev === 'reload')) ctx.hint('這一關用不到這個。'); } });
+    win.setURL('www.sunny-school.example/homework');
+    win.setTitle('作業繳交 - 晴天國小', '<svg width="16" height="16" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#1f7a4d"/></svg>');
+    win.setNav(false, false);
+    win.page.innerHTML = '<style>.kqweb{font:16px/1.8 "Microsoft JhengHei",sans-serif;color:#202124;background:#fff;min-height:100%;user-select:none}' +
+      '.kqweb header{display:flex;align-items:center;gap:28px;height:52px;padding:0 40px;background:#1f7a4d;color:#fff;font-size:14px}.kqweb header b{font-size:21px}' +
+      '.kqweb main{max-width:760px;margin:0 auto;padding:18px 40px}.kqweb h1{font-size:26px;margin:0 0 8px}.kqweb .ask{font-size:20px;margin:0 0 16px}.kqweb .drop{border:2px dashed #94a3b8;border-radius:10px;padding:22px;text-align:center}' +
+      '.kqweb .up{padding:10px 34px;background:#1d4e89;color:#fff;border:0;border-radius:6px;font:700 19px "Microsoft JhengHei",sans-serif;cursor:pointer}.kqweb .st{margin-top:12px;font-size:18px}</style>' +
+      '<div class="kqweb"><header><b>晴天國小</b><span>作業繳交</span></header><main><h1>' + esc(p.homework) + '</h1>' +
+      '<p class="ask">請交：' + pretty(dir) + '裡的「<b>' + esc(p.file) + '</b>」</p><div class="drop"><button type="button" class="up" data-kq="upload">上傳</button><div class="st" data-kq="status">尚未上傳</div></div></main></div>';
+    var statusEl = win.page.querySelector('.st'), upBtn = win.page.querySelector('.up');
+    function found() {
+      if (cur === 0) { cur = 1; paint(); if (ctx.split) ctx.split(0, list[0]); }
+    }
+    function open() {
+      if (finished) return;
+      win.openDialog({
+        fs: files, dir: '下載',
+        onOpen: function (api) { dlg = api; },
+        onPick: pick,
+        onCancel: function () { dlg = null; ctx.hint('按到「取消」了。再按一次「上傳」。'); }
+      });
+    }
+    function pick(name, path) {
+      dlg = null;
+      if (path === dir) found();
+      statusEl.textContent = '已上傳：' + name;
+      if (path !== dir) { ctx.miss('這個檔案在' + pretty(path) + '，不是老師要的。再按「上傳」，到' + pretty(dir) + '找。'); return; }
+      if (name !== p.file) { ctx.miss('你交的是「' + esc(name) + '」，老師要的是「' + esc(p.file) + '」。再按一次「上傳」。'); return; }
+      finished = true; statusEl.textContent = '已上傳：' + name + '　繳交成功！'; upBtn.disabled = true; upBtn.style.background = '#64748b';
+      cur = 2; paint(); ctx.hint(''); if (ctx.split) ctx.split(1, list[1]); ctx.pass();
+    }
+    upBtn.addEventListener('click', open);
+    poll = setInterval(function () { if (!dead && win.dialogOpen() && dlg && dlg.path() === dir) found(); }, 100);
+    paint();
+    function selected() { var r = win.root.querySelector('.dlg .fr.sel'); return r ? r.getAttribute('data-name') : ''; }
+    function row(n) { var x = win.find('dlg:item:' + n); if (x && x.scrollIntoView) { var r = x.getBoundingClientRect(), b = x.parentNode.getBoundingClientRect(); if (r.bottom > b.bottom || r.top < b.top) x.scrollIntoView({ block: 'nearest' }); } return x; }
+    return {
+      wide: true,
+      destroy: function () { dead = true; clearInterval(poll); win.destroy(); },
+      state: function () { return { cur: cur, total: 2, tasks: list, done: cur >= 2 }; },
+      ready: function () { return true; },
+      win: win,
+      dialogAt: function () { return win.dialogOpen() && dlg ? dlg.path() : null; },
+      chosen: function () { if (!win.dialogOpen()) return ''; var i = win.root.querySelector('.dlg .name'); return selected() || (i ? i.value : ''); },
+      locate: function (t) {
+        var m = /^item:(.*)$/.exec(t), n = m ? row(m[1]) : win.find(t);
+        return n && n.getClientRects().length ? n : null;
+      },
+      demo: {
+        upload: open,
+        go: function (d) { if (dlg) dlg.go(d); },
+        select: function () { var x = row(p.file); if (x) x.click(); },
+        open: function () { var b = win.find('open'); if (b) b.click(); }
+      }
+    };
+  };
+
+  Guide.steps.upload = function (el, p, api) {
+    var H = api.handle, st = function () { return api.state(); }, parts = p.dir.split('/'), T = function () { return st().cur >= 2; };
+    var at = function (t) { return function () { return H.locate(t); }; };
+    var inDir = function () { return H.dialogAt() === p.dir; };
+    function step(say, short, target, done, how, apply, extra) {
+      var s = { say: say, short: short, done: function () { return T() || done(); },
+        ghost: function (g) { g.frame(at(target)); return g.move(at(target), { cursor: 'arrow' }).then(function () { return how === 'dbl' ? g.dblclick() : g.click(); }); },
+        apply: function () { apply(); return pause(650); } };
+      for (var k in extra) s[k] = extra[k];
+      return s;
+    }
+    var gone = '視窗關掉了，再按一次「上傳」。';
+    return [
+      step('按網頁上的「上傳」', '按上傳', 'upload', function () { return H.dialogAt() !== null; }, 'left', H.demo.upload, { why: '會跳出「開啟」視窗，讓你挑檔案。' }),
+      step('點左邊的「' + esc(parts[0]) + '」', '點' + parts[0], 'dlg:nav:' + parts[0], function () { var d = H.dialogAt(); return d !== null && (d === parts[0] || d.indexOf(parts[0] + '/') === 0); }, 'left', function () { H.demo.go(parts[0]); }, { back: gone }),
+      step('快按兩下「' + esc(parts[1]) + '」資料夾', '打開資料夾', 'item:' + parts[1], inDir, 'dbl', function () { H.demo.go(p.dir); }, { back: gone }),
+      step('點一下「' + esc(p.file) + '」', '選檔案', 'item:' + p.file, function () { return inDir() && H.chosen() === p.file; }, 'left', H.demo.select, { why: '看清楚名字，有些檔案長得很像。', back: gone }),
+      step('按「開啟(O)」', '按開啟', 'open', function () { return false; }, 'left', H.demo.open, { back: gone })
+    ];
+  };
+})();

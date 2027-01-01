@@ -255,6 +255,18 @@
     });
   }
 
+  // 判斷另一個分頁是不是關掉了：分頁開著時握著一把鎖（tab.html），關掉時由瀏覽器收回，這裡才拿得到。
+  // 不看「多久沒回應」：電腦忙的時候，開著的分頁也可能好幾秒不回話，會誤判。
+  // 沒有鎖可用的瀏覽器就只靠 bye。
+  function lockName(id) { return 'kq-tab-' + id; }
+  function watchTab(B, tab, gone) {
+    var on = true, ac = new AbortController();
+    function stop() { on = false; ac.abort(); }
+    if (tab.lock) navigator.locks.request(lockName(tab.id), { mode: 'shared', signal: ac.signal }, function () { if (on) { on = false; gone(); } }).catch(function () { /* 不等了 */ });
+    B.add(stop);
+    return { stop: stop };
+  }
+
   /* ---------- tabPair：開新分頁 → 切過去看密碼 → 切回來輸入 →（關掉分頁） ---------- */
   C.tabPair = function (el, p, ctx) {
     var B = bag(), sid = newSid(ctx.mode), code = String(1000 + Math.floor(Math.random() * 9000));
@@ -267,17 +279,16 @@
     el.appendChild(wrap);
     var link = wrap.querySelector('[data-ck=link]'), inp = wrap.querySelector('[data-ck=code]');
     needCtrl(B, link, ctx);
-    var ch = tabChannel(B, ctx), seen = false, typed = false, lastPong = 0, poll = null, opened = false;
+    var ch = tabChannel(B, ctx), seen = false, typed = false, watch = null, opened = false, tab = null;
     var st = { destroy: B.destroy, state: function () { return T.state({ opened: opened, seen: seen, typed: typed }); } };
     if (!ch) return st;
-    // 分頁被關掉時 bye 不一定送得出來，所以輸入密碼後每秒 ping，2.5 秒沒回應就當作關掉了
-    function closed() { clearInterval(poll); if (T.cur === 3) { T.next(); ctx.hint(''); ctx.pass(); } }
-    function startPoll() { lastPong = Date.now(); poll = B.every(function () { ch.postMessage({ sid: sid, type: 'ping' }); if (Date.now() - lastPong > 2500) closed(); }, 1000); }
+    // 分頁被關掉時 bye 不一定送得出來，所以輸入密碼後另外等分頁的鎖放開
+    function closed() { if (watch) watch.stop(); if (T.cur === 3) { T.next(); ctx.hint(''); ctx.pass(); } }
+    function startPoll() { watch = watchTab(B, tab, closed); }
     ch.onmessage = function (e) {
       var d = e.data || {}; if (d.sid !== sid) return;
-      if (d.type === 'pong') { lastPong = Date.now(); return; }
       if (d.type === 'hello') {
-        opened = true;
+        opened = true; tab = { id: d.tab, lock: d.lock };
         ch.postMessage({ sid: sid, type: 'code', code: code, guide: ctx.mode === 'practice' });
         if (T.cur === 0) T.next();
       } else if (d.type === 'seen' && !seen) {
@@ -345,37 +356,34 @@
     var wrap = document.createElement('div');
     wrap.innerHTML = linkHtml(sid, p.linkText || '打開練習用的分頁');
     el.appendChild(wrap);
-    needCtrl(B, wrap.querySelector('[data-ck=link]'), ctx);
-    var seen = false;
+    var link = wrap.querySelector('[data-ck=link]'), seen = false, clicked = false;   // clicked：接下來出現的分頁是點連結開的
+    needCtrl(B, link, ctx);
+    B.on(link, 'click', function (e) { if (!e.defaultPrevented) clicked = true; });
+    B.on(link, 'auxclick', function (e) { if (e.button === 1) clicked = true; });
     var st = { destroy: B.destroy, state: function () { return T.state({ seen: seen }); } };
     var ch = tabChannel(B, ctx);
     if (!ch) return st;
-    var lastPong = 0, poll = null, tabId = null;
-    function closed() { clearInterval(poll); poll = null; seen = false; if (T.cur === 1) T.next(); }
+    var watch = null, tab = null, pending = null;   // pending：救回來的分頁已經出現，等舊分頁放開鎖
+    function unwatch() { if (watch) watch.stop(); watch = null; }
+    function closed() { unwatch(); seen = false; if (T.cur === 1) T.next(); if (pending) { pending = null; reopened(); } }
     function reopened() { ch.postMessage({ sid: sid, type: 'code', mode: 'back' }); T.next(); ctx.hint(''); ctx.pass(); }
-    function askClose(id) {
-      tabId = id;
+    function askClose(t) {
+      unwatch(); tab = t;
       ch.postMessage({ sid: sid, type: 'code', mode: 'close', guide: ctx.mode === 'practice' });
-      lastPong = Date.now();
-      if (!poll) poll = B.every(function () { ch.postMessage({ sid: sid, type: 'ping' }); if (Date.now() - lastPong > 2500) closed(); }, 1000);
+      watch = watchTab(B, tab, closed);
       if (T.cur === 0) T.next();
     }
     ch.onmessage = function (e) {
       var d = e.data || {}; if (d.sid !== sid) return;
-      if (d.type === 'pong') { if (d.tab === tabId) lastPong = Date.now(); return; }
       if (d.type === 'seen') { seen = true; return; }
-      if (d.type === 'bye') { if (d.tab === tabId) closed(); return; }
+      if (d.type === 'bye') { if (tab && d.tab === tab.id) closed(); return; }
       if (d.type !== 'hello') return;
       if (T.cur === 2) return reopened();
-      if (T.cur !== 1 || !tabId) return askClose(d.tab);
-      // 關分頁的通知不一定送得到：問一下舊分頁還在不在，不在就代表這一個是救回來的
-      clearInterval(poll); poll = null; lastPong = 0;
-      ch.postMessage({ sid: sid, type: 'ping' });
-      B.later(function () {
-        if (T.cur === 2) return reopened();
-        if (lastPong) return askClose(d.tab);
-        closed(); reopened();
-      }, 600);
+      var now = { id: d.tab, lock: d.lock }, byLink = clicked; clicked = false;
+      if (T.cur !== 1 || !tab || !tab.lock || byLink) return askClose(now);
+      // 沒點連結就出現的分頁是救回來的。舊分頁剛關掉，鎖可能還沒放開：等上面的 watch 呼叫 closed，不限時間
+      pending = now;
+      ch.postMessage({ sid: sid, type: 'code', mode: 'close', guide: ctx.mode === 'practice' });
     };
     return st;
   };
@@ -590,5 +598,257 @@
       }, 700);
     });
     return { destroy: B.destroy, state: function () { return T.state({ usedF: usedF }); } };
+  };
+})();
+
+/* ============================================================
+   A5 選取一大段（selectExtend）、F2 打字都變大寫（capsLock）＋小步驟
+   ============================================================ */
+(function () {
+  'use strict';
+  var C = window.Checkers, Guide = window.Guide = window.Guide || {};
+  Guide.steps = Guide.steps || {};
+  var esc = C.util.esc, norm = C.util.norm;
+  function pause(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function oneTask(el, say, ctx) {
+    var box = document.createElement('div');
+    box.className = 'ck-tasks';
+    box.innerHTML = '<div class="task now is-now"><span class="dot">1</span><span>' + say + '</span></div>';
+    el.appendChild(box);
+    return box;
+  }
+
+  /* ---------- A5：點開頭，按住 Shift 再點結尾 ----------
+     params = { title, passage:[段落…], start:'開頭的字', end:'結尾的字' }
+     判定：選到的範圍剛好是開頭到結尾（標點、空白不計），而且最後一下是 Shift＋點或 Shift＋方向鍵。 */
+  C.selectExtend = function (el, p, ctx) {
+    var help = ctx.mode === 'practice' || ctx.mode === 'learn';
+    var say = '點「' + esc(p.start) + '」前面，按住 <kbd>Shift</kbd> 點「' + esc(p.end) + '」後面，整段選起來';
+    oneTask(el, say, ctx);
+    var wrap = document.createElement('div');
+    var mark = function (t) {
+      var h = esc(t);
+      if (help) [p.start, p.end].forEach(function (w) { h = h.replace(esc(w), '<mark>' + esc(w) + '</mark>'); });
+      return h;
+    };
+    wrap.innerHTML = '<div class="lbl">' + esc(p.title) + '</div>' +
+      '<div class="passage" data-ck="passage" contenteditable="true" spellcheck="false" style="height:min(330px,calc(100vh - 340px));min-height:200px;overflow-y:auto;margin-top:4px;outline:0;cursor:text">' +
+      p.passage.map(function (t) { return '<p style="margin:0 0 .5em">' + mark(t) + '</p>'; }).join('') + '</div>';
+    el.appendChild(wrap);
+    var box = wrap.querySelector('[data-ck=passage]');
+    var all = box.textContent, s = all.indexOf(p.start), e = all.indexOf(p.end) + p.end.length;
+    var cur = 0, dead = false, how = '', offs = [];
+    function on(t, n, f) { t.addEventListener(n, f); offs.push(function () { t.removeEventListener(n, f); }); }
+    ['beforeinput', 'paste', 'cut', 'drop', 'dragstart'].forEach(function (n) { on(box, n, function (ev) { ev.preventDefault(); }); });
+    function offset(node, off) { var r = document.createRange(); r.selectNodeContents(box); r.setEnd(node, off); return r.toString().length; }
+    function range() {
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !box.contains(sel.anchorNode) || !box.contains(sel.focusNode)) return null;
+      var r = sel.getRangeAt(0);
+      return { a: offset(r.startContainer, r.startOffset), b: offset(r.endContainer, r.endOffset) };
+    }
+    function exact(r) { return !!r && r.b > r.a && norm(all.slice(r.a, r.b)) === norm(all.slice(s, e)) && Math.abs(r.a - s) <= 2; }
+    function atStart() { var r = range(); return !!r && r.a === r.b && Math.abs(r.a - s) <= 1; }
+    function check(fromMouse) {
+      if (dead || cur) return;
+      var r = range(); if (!r) return;
+      if (r.a === r.b) {
+        if (fromMouse && !atStart() && how === 'mouse') ctx.hint('要從「' + esc(p.start) + '」的最前面開始，在那裡點一下。');
+        else if (fromMouse) ctx.hint('');
+        return;
+      }
+      if (exact(r)) {
+        if (how === 'shiftclick' || how === 'keys') { cur = 1; ctx.hint(''); if (ctx.split) ctx.split(0, say); ctx.pass(); return; }
+        if (fromMouse) ctx.miss('拖曳也選得到，但這一關要練 Shift。先在開頭點一下，再按住 <kbd>Shift</kbd> 點結尾。');
+        return;
+      }
+      if (!fromMouse) return;
+      if (how !== 'shiftclick') ctx.miss('不用拖曳。在開頭點一下，再按住 <kbd>Shift</kbd> 點結尾。');
+      else if (r.a > s + 1) ctx.miss('開頭不對，少選了前面的字。先在「' + esc(p.start) + '」前面點一下。');
+      else if (r.a < s - 2) ctx.miss('開頭不對，多選了前面的字。先在「' + esc(p.start) + '」前面點一下。');
+      else if (r.b < e - 1) ctx.miss('結尾還不到。按住 <kbd>Shift</kbd>，點「' + esc(p.end) + '」的後面。');
+      else ctx.miss('選超過了。按住 <kbd>Shift</kbd>，改點「' + esc(p.end) + '」的後面。');
+    }
+    on(box, 'mousedown', function (ev) { if (ev.button === 0) how = ev.shiftKey ? 'shiftclick' : 'mouse'; });
+    on(document, 'mouseup', function () { setTimeout(function () { check(true); }, 30); });
+    on(box, 'keydown', function (ev) {
+      if (ev.shiftKey && /^(Arrow|Home|End|Page)/.test(ev.key)) how = 'keys';
+      else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a') how = 'all';
+    });
+    on(box, 'keyup', function () { setTimeout(function () { check(false); }, 20); });
+    function pos(i, tail) {   // 第 i 個字前面的位置；tail＝算在前一段的最後面（結尾用）
+      var w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), n, acc = 0;
+      while ((n = w.nextNode())) { if (i < acc + n.nodeValue.length || (tail && i === acc + n.nodeValue.length)) return { node: n, off: i - acc }; acc += n.nodeValue.length; }
+      return null;
+    }
+    function caretRect(i, tail) {
+      var at = pos(i, tail); if (!at) return null;
+      var r = document.createRange(), back = at.off > 0 && at.off === at.node.nodeValue.length;
+      r.setStart(at.node, back ? at.off - 1 : at.off); r.setEnd(at.node, back ? at.off : Math.min(at.node.nodeValue.length, at.off + 1));
+      var c = r.getClientRects()[0]; if (!c) return null;
+      return { left: back ? c.right - 2 : c.left, top: c.top, width: 3, height: c.height };
+    }
+    function visible() { var r = caretRect(e, true), b = box.getBoundingClientRect(); return !!r && r.top >= b.top - 2 && r.top + r.height <= b.bottom + 2; }
+    return {
+      destroy: function () { dead = true; offs.forEach(function (f) { f(); }); },
+      state: function () { return { cur: cur, total: 1, tasks: [say], done: cur >= 1 }; },
+      box: box, atStart: atStart, visible: visible,
+      started: function () { var r = range(); return !!r && r.b > r.a && Math.abs(r.a - s) <= 1; },
+      startRect: function () { return caretRect(s); },
+      endRect: function () { return caretRect(e, true); },
+      // 示範用
+      demoStart: function () { box.focus({ preventScroll: true }); var a = pos(s); window.getSelection().collapse(a.node, a.off); },
+      demoScroll: function () { var r = caretRect(e, true), b = box.getBoundingClientRect(); box.scrollTop += r.top - b.top - b.height * 0.6; },
+      demoExtend: function () { var z = pos(e, true); window.getSelection().extend(z.node, z.off); how = 'shiftclick'; check(true); }
+    };
+  };
+
+  Guide.steps.selectExtend = function (el, p, api) {
+    var H = api.handle, T = function () { return api.state().cur >= 1; };
+    return [
+      {
+        say: '在「' + esc(p.start) + '」的最前面，點一下', short: '點開頭',
+        why: '點一下就好，不要拖。會看到一條閃爍的直線。',
+        done: function () { return T() || H.atStart() || H.started(); },
+        ghost: function (g) { g.frame(H.startRect); return g.move(H.startRect, { cursor: 'ibeam', at: 'center' }).then(function () { return g.click(); }); },
+        apply: function () { H.demoStart(); return pause(300); }
+      },
+      {
+        say: '往下捲，看到「' + esc(p.end) + '」', short: '往下捲',
+        why: '把滑鼠放在文章上，再捲動。',
+        done: function () { return T() || (H.visible() && (H.atStart() || H.started())); },
+        ghost: function (g) { g.frame(H.box); return g.move(H.box, { cursor: 'arrow', at: [0.5, 0.6] }).then(function () { return g.wheel({ label: '往下捲' }); }); },
+        apply: function () { H.demoScroll(); return pause(500); }
+      },
+      {
+        say: '按住 <kbd>Shift</kbd>，點「' + esc(p.end) + '」的後面', short: 'Shift 點結尾',
+        why: '中間的字會一次全部變藍色。',
+        back: '開頭不見了。回到開頭再點一下。',
+        done: T,
+        ghost: function (g) { g.frame(H.endRect); return g.shiftClick(H.endRect, { cursor: 'ibeam', at: 'center' }); },
+        apply: function () { H.demoExtend(); return pause(400); }
+      }
+    ];
+  };
+
+  /* ---------- F2：打字都變大寫 ----------
+     params = { word:'要打的小寫單字', before:'剛剛打出來的大寫' }
+     模擬的 Caps Lock 一開始是開的，打字框裡的英文大小寫由它決定（開著時按 Shift 反而變小寫，和 Windows 一樣）。
+     按 Caps Lock 鍵切換。讀得到真的鍵盤燈還亮著時（原本沒開、被學生按開了），最後請學生再按一次關掉。 */
+  var CAP_SVG = function () {
+    return '<svg viewBox="0 0 250 100" width="250" height="100" role="img" aria-label="範例圖：鍵盤上的 Caps Lock 鍵和指示燈">' +
+      '<rect x="4" y="4" width="242" height="92" rx="10" fill="#E3E8F0" stroke="#94A3B8"/>' +
+      '<rect x="16" y="14" width="44" height="30" rx="5" fill="#FFF8EC" stroke="#94A3B8"/><text x="38" y="34" font-size="16" text-anchor="middle" fill="#1e293b">Tab</text>' +
+      '<rect x="16" y="50" width="96" height="34" rx="5" fill="#FFF8EC" stroke="#C46A00" stroke-width="4"/><text x="22" y="72" font-size="16" fill="#1e293b">Caps Lock</text>' +
+      '<circle cx="105" cy="57" r="4" fill="#22C55E"/>' +
+      '<rect x="118" y="50" width="34" height="34" rx="5" fill="#FFF8EC" stroke="#94A3B8"/><text x="135" y="73" font-size="16" text-anchor="middle" fill="#1e293b">A</text>' +
+      '<rect x="158" y="50" width="34" height="34" rx="5" fill="#FFF8EC" stroke="#94A3B8"/><text x="175" y="73" font-size="16" text-anchor="middle" fill="#1e293b">S</text>' +
+      '<text x="140" y="32" font-size="16" fill="#1e293b">亮燈＝開著</text></svg>';
+  };
+  C.capsLock = function (el, p, ctx) {
+    var say = '打出小寫的「' + esc(p.word) + '」';
+    oneTask(el, say, ctx);
+    var wrap = document.createElement('div');
+    wrap.innerHTML = '<div class="lbl" style="margin-top:0">剛剛打「' + esc(p.word) + '」，出來的是 <b style="font-size:1.3em;letter-spacing:.1em;color:#B45309">' + esc(p.before) + '</b></div>' +
+      '<label class="lbl">再打一次<input class="field ck-big" data-ck="in" autocomplete="off" autocapitalize="off" spellcheck="false" lang="en" maxlength="20"></label>' +
+      '<div data-ck="led" role="status" style="margin:12px 0;padding:6px 14px;border-radius:10px;font-weight:700;text-align:center"></div>' +
+      '<div style="text-align:center"><div style="font-size:16px;font-weight:700">範例圖：你的鍵盤</div>' + CAP_SVG() + '</div>';
+    el.appendChild(wrap);
+    var inp = wrap.querySelector('[data-ck=in]'), led = wrap.querySelector('[data-ck=led]');
+    var caps = true, real = null, sync = false, cur = 0, dead = false, offs = [], timer = 0;
+    function on(t, n, f, c) { t.addEventListener(n, f, c); offs.push(function () { t.removeEventListener(n, f, c); }); }
+    function paint() {
+      led.textContent = (caps ? 'Caps Lock：開著（打出大寫）' : 'Caps Lock：關了') + (real === true && !caps ? '　鍵盤的燈亮著，離開前按一下 CapsLock 關掉' : '');
+      led.style.background = caps ? '#FFE9B8' : '#E0F7F3';
+      led.style.border = '2px solid ' + (caps ? '#C46A00' : '#0F766E');
+      led.style.color = '#1e293b';
+    }
+    function readReal(e) { if (e.getModifierState) { real = e.getModifierState('CapsLock'); paint(); } }
+    function win() { cur = 1; sync = false; inp.readOnly = true; ctx.hint(''); if (ctx.split) ctx.split(0, say); ctx.pass(); }
+    function check() {
+      if (dead || cur) return;
+      var v = inp.value;
+      if (!v) return;
+      if (v === p.word) {
+        if (caps) { ctx.miss('字是小寫了，可是 Caps Lock 還開著。按一下 <kbd>CapsLock</kbd> 關掉。'); return; }
+        if (real === true) { sync = true; ctx.hint('打對了！你鍵盤上的 Caps Lock 燈現在亮著，再按一下 <kbd>CapsLock</kbd> 關掉。'); return; }
+        win(); return;
+      }
+      if (p.word.indexOf(v.toLowerCase()) !== 0) ctx.miss('打錯字了，刪掉再打「' + esc(p.word) + '」。');
+      else if (v !== v.toLowerCase()) ctx.miss(caps ? '出來還是大寫。先按一下 <kbd>CapsLock</kbd> 關掉。' : '有大寫的字母。刪掉，不要按 Shift。');
+    }
+    function later() { clearTimeout(timer); timer = setTimeout(check, 30); }
+    on(document, 'keydown', function (e) {
+      if (e.key === 'CapsLock' || e.code === 'CapsLock') {
+        if (e.repeat || cur) return;
+        if (sync) return;   // 只是把真的鍵盤燈關掉，模擬的維持關閉
+        caps = !caps; paint(); ctx.hint(''); later();
+        return;
+      }
+      if (e.code && /^Key[A-Z]$/.test(e.code)) readReal(e);
+    }, true);
+    on(document, 'keyup', function (e) {
+      if (e.key !== 'CapsLock' && e.code !== 'CapsLock') return;
+      if (sync) { real = false; paint(); win(); } else readReal(e);
+    }, true);
+    on(document, 'mousedown', function (e) { if (e.getModifierState && e.getModifierState('CapsLock')) real = true; }, true);
+    on(inp, 'keydown', function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey || inp.readOnly) return;
+      if (e.isComposing || e.keyCode === 229) { ctx.hint('現在是中文輸入。按一下 Shift 換成英文。'); return; }
+      if (!/^[a-z]$/i.test(e.key)) return;
+      e.preventDefault();
+      var ch = caps !== e.shiftKey ? e.key.toUpperCase() : e.key.toLowerCase();
+      var a = inp.selectionStart, b = inp.selectionEnd;
+      if (inp.value.length - (b - a) < inp.maxLength) { inp.setRangeText(ch, a, b, 'end'); later(); }
+    });
+    on(inp, 'input', later);
+    ['paste', 'drop'].forEach(function (n) { on(inp, n, function (e) { e.preventDefault(); ctx.hint('這一關要自己打字。'); }); });
+    paint();
+    return {
+      destroy: function () {
+        dead = true; clearTimeout(timer); offs.forEach(function (f) { f(); });
+        if (real === true && window.KQ && KQ.toast) KQ.toast('你鍵盤的 Caps Lock 燈還亮著，按一下 CapsLock 關掉。');
+      },
+      state: function () { return { cur: cur, total: 1, tasks: [say], done: cur >= 1, caps: caps, sync: sync, real: real }; },
+      input: inp, led: led,
+      // 示範用
+      demoCaps: function () { caps = false; paint(); },
+      demoType: function () { inp.value = p.word; check(); }
+    };
+  };
+
+  Guide.steps.capsLock = function (el, p, api) {
+    var H = api.handle, st = function () { return api.state(); };
+    var T = function () { return st().cur >= 1; };
+    return [
+      {
+        say: '按一下 <kbd>CapsLock</kbd>，把大寫鎖定關掉', short: '關掉 Caps Lock',
+        why: 'Caps Lock 在鍵盤左邊。開著的時候，打英文都是大寫。',
+        back: 'Caps Lock 又開了，再按一下。',
+        done: function () { return T() || !st().caps; },
+        ghost: function (g) { return g.keys(['CapsLock'], { near: H.led }); },
+        apply: function () { H.demoCaps(); return pause(500); }
+      },
+      {
+        say: '點一下「再打一次」的框框', short: '點框框',
+        done: function () { return T() || st().sync || document.activeElement === H.input || H.input.value === p.word; },
+        ghost: function (g) { g.frame(H.input); return g.move(H.input).then(function () { return g.click(); }); },
+        apply: function () { H.input.focus({ preventScroll: true }); return pause(200); }
+      },
+      {
+        say: '打「' + esc(p.word) + '」', short: '打小寫',
+        back: '游標不在框框裡了，先點一下框框。',
+        done: function () { return T() || st().sync; },
+        ghost: function (g) { g.frame(H.input); return g.wait(1500); },
+        apply: function () { H.demoType(); return pause(400); }
+      },
+      {
+        say: '你鍵盤的燈還亮著，再按一下 <kbd>CapsLock</kbd>', short: '關掉鍵盤燈',
+        fallback: true, practiceOnly: true,
+        done: function () { return !st().sync; },
+        ghost: function (g) { return g.keys(['CapsLock'], { near: H.led }); },
+        apply: function () { return Promise.resolve(); }
+      }
+    ];
   };
 })();

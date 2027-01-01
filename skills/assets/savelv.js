@@ -86,7 +86,7 @@
     var crBox = document.createElement('div'); crBox.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:48px;z-index:2';
     area.appendChild(exBox); area.appendChild(crBox); box.appendChild(area); el.appendChild(box);
 
-    function paintTasks() { [].forEach.call(box.querySelectorAll('.task'), function (d, k) { d.classList.toggle('done', k < cur); d.classList.toggle('now', k === cur); }); }
+    function paintTasks() { [].forEach.call(box.querySelectorAll('.task'), function (d, k) { d.classList.toggle('done', k < cur); d.classList.toggle('now', k === cur); d.classList.toggle('is-now', k === cur); }); }
     function soft(text) {
       ctx.hint(text);
       clearTimeout(unusedT);
@@ -192,6 +192,7 @@
     function check() {
       if (saved && !finished && seen()) advance(true);
     }
+    // @show D（主畫面背景程式碼）
     function advance(looked) {
       while (cur < tasks.length) {
         var type = tasks[cur].check.type;
@@ -201,6 +202,7 @@
       }
       if (cur >= tasks.length && !finished) { finished = true; ctx.hint(''); ctx.pass(); }
     }
+    // @end
     build(); paintTasks();
     poll = setInterval(function () { if (!dead) showChrome(); }, 200);
 
